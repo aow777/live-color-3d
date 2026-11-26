@@ -1,3 +1,5 @@
+import { shadeBand } from "./mixes";
+
 export type MeshStats = {
   triangles: number;
   volumeMm3: number;
@@ -349,7 +351,7 @@ export function paintSoft(args: {
       normals[tri * 3 + 2] * (camera[2] - cz);
     if (tri !== seed && facing <= 0) continue;
     const level = 1 - Math.min(1, Math.sqrt(distanceSq) / Math.max(radius, 0.001));
-    const step = Math.max(0, Math.min(ramp.length - 1, Math.round(level * (ramp.length - 1))));
+    const step = shadeBand(cz, normals[tri * 3 + 2], cx, cy, level, ramp.length);
     const slot = ramp[step] || ramp[ramp.length - 1];
     if (paint[tri] !== slot) {
       paint[tri] = slot;

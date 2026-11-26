@@ -402,6 +402,17 @@ export function Painter() {
         ))}
         <Button type="button" variant={outline ? "default" : "outline"} className="h-10" onClick={() => setOutline((on) => !on)}>Outline</Button>
         <Button type="button" variant="outline" className="h-10" onClick={() => setParts(viewRef.current?.parts() ?? [])}>Parts</Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10"
+          onClick={() => {
+            const tiny = (viewRef.current?.parts() ?? []).filter((part) => part.count < 8).length;
+            setError(tiny ? `${tiny} tiny color patches may be too small to print cleanly.` : "Print check: no tiny color patches.");
+          }}
+        >
+          Check
+        </Button>
         <label className="flex h-10 cursor-pointer items-center rounded-lg border border-teal-300/30 px-3 text-sm">
           Image
           <input className="sr-only" type="file" accept="image/*" onChange={(event) => projectImage(event.target.files?.[0])} />
