@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import { nearestFilament } from "@/lib/color";
+import { decalSample, type DecalPose } from "@/lib/decal";
 import { pointInPolygon } from "@/lib/mixes";
 import {
   buildAdjacency,
@@ -50,6 +51,7 @@ type Hooks = {
   getOutline: () => boolean;
   ensureRamp: (base: number, shade: number, steps: number) => number[] | null;
   onChange: (info: { triangles: number; colors: number; canUndo: boolean; canRedo: boolean; selected: number }) => void;
+  onCamera: (theta: number, phi: number) => void;
 };
 
 export class PaintViewport {
@@ -164,12 +166,13 @@ export class PaintViewport {
     this.recolorAll();
   }
 
-  setView(which: "front" | "back" | "left" | "right" | "top") {
+  setView(which: "front" | "back" | "left" | "right" | "top" | "bottom") {
     if (which === "front") this.theta = 0;
     if (which === "back") this.theta = Math.PI;
     if (which === "left") this.theta = -Math.PI / 2;
     if (which === "right") this.theta = Math.PI / 2;
-    this.phi = which === "top" ? 0.12 : 1.15;
+    if (which === "bottom") this.theta = 0;
+    this.phi = which === "top" ? 0.12 : which === "bottom" ? Math.PI - 0.12 : 1.15;
     this.placeCamera();
   }
 
@@ -204,6 +207,51 @@ export class PaintViewport {
       count: region.triangles.length,
       triangles: region.triangles,
     }));
+  }
+
+  private decalHits(pixels: Uint8ClampedArray, pose: DecalPose) {
+    const hits: { tri: number; hex: string }[] = [];
+    if (!this.mesh) return hits;
+    const camera = this.localCamera();
+    const width = this.canvas.clientWidth || 1;
+    const height = this.canvas.clientHeight || 1;
+    for (let tri = 0; tri < this.paint.length; tri++) {
+      const facing =
+        this.normals[tri * 3] * (camera.x - this.centroids[tri * 3]) +
+        this.normals[tri * 3 + 1] * (camera.y - this.centroids[tri * 3 + 1]) +
+        this.normals[tri * 3 + 2] * (camera.z - this.centroids[tri * 3 + 2]);
+      if (facing <= 0) continue;
+      const screen = this.projectCentroid(tri);
+      if (!screen) continue;
+      const uv = decalSample(screen.x * width, screen.y * height, pose);
+      if (!uv) continue;
+      const offset = (Math.floor(uv.v) * pose.width + Math.floor(uv.u)) * 4;
+      if ((pixels[offset + 3] ?? 0) < 128) continue;
+      const hex = `#${pixels[offset].toString(16).padStart(2, "0")}${pixels[offset + 1].toString(16).padStart(2, "0")}${pixels[offset + 2].toString(16).padStart(2, "0")}`;
+      hits.push({ tri, hex });
+    }
+    return hits;
+  }
+
+  sampleDecal(pixels: Uint8ClampedArray, pose: DecalPose): string[] {
+    return this.decalHits(pixels, pose).map((hit) => hit.hex);
+  }
+
+  applyDecal(pixels: Uint8ClampedArray, pose: DecalPose): number {
+    const hits = this.decalHits(pixels, pose);
+    this.pushUndo();
+    const touched: number[] = [];
+    for (const hit of hits) {
+      const slot = nearestFilament(hit.hex, this.palette);
+      if (this.paint[hit.tri] !== slot) {
+        this.paint[hit.tri] = slot;
+        touched.push(hit.tri);
+      }
+    }
+    this.applyTouched(touched);
+    this.refreshOutline();
+    this.emit();
+    return touched.length;
   }
 
   projectImage(pixels: Uint8ClampedArray, width: number, height: number) {
@@ -356,6 +404,7 @@ export class PaintViewport {
       this.target.z + this.radius * sin * Math.cos(this.theta),
     );
     this.camera.lookAt(this.target);
+    this.hooks.onCamera(this.theta, this.phi);
   }
 
   private loop = () => {

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { mixLimits } from "@/lib/limits";
 import { addMix, shadeRamp } from "@/lib/mixes";
 import { galleryFor, paletteSwatches } from "@/lib/mixer";
+import { mixesForImage, type DecalPose } from "@/lib/decal";
+import { ViewCube, type CubeFace } from "./view-cube";
 import { buildPainted3mf } from "@/lib/threemf";
 import type { Filament, PricingConfig, PrinterMode } from "@/lib/types";
 import { brand } from "@/lib/brand";
@@ -38,6 +40,9 @@ export function Painter() {
   const [mixAmounts, setMixAmounts] = useState<Record<number, number>>({});
   const [stats, setStats] = useState({ triangles: 0, colors: 0, canUndo: false, canRedo: false, selected: 0 });
   const [parts, setParts] = useState<{ slot: number; count: number; triangles: number[] }[]>([]);
+  const [camera, setCamera] = useState({ theta: 0.6, phi: 1.05 });
+  const [decal, setDecal] = useState<(DecalPose & { url: string; pixels: Uint8ClampedArray }) | null>(null);
+  const decalDrag = useRef<{ kind: "move" | "handle"; x: number; y: number; decal: NonNullable<typeof decal> } | null>(null);
   const paletteRef = useRef(palette);
   const modeRef = useRef(mode);
   const toolRef = useRef(tool);
@@ -84,6 +89,7 @@ export function Painter() {
         return result.slots;
       },
       onChange: setStats,
+      onCamera: (theta, phi) => setCamera({ theta, phi }),
     });
     viewRef.current = view;
     const onResize = () => view.resize();
@@ -264,17 +270,88 @@ export function Painter() {
     setBusy(false);
   }
 
+  function placeDecal(pixels: Uint8ClampedArray, width: number, height: number, url: string) {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    setDecal({
+      pixels,
+      width,
+      height,
+      url,
+      cx: (rect?.width ?? 800) / 2,
+      cy: (rect?.height ?? 600) / 2,
+      scale: Math.min(rect?.width ?? 800, rect?.height ?? 600) * 0.4 / Math.max(width, height),
+      rot: 0,
+    });
+  }
+
   async function projectImage(file: File | undefined) {
-    if (!file || !viewRef.current) return;
+    if (!file) return;
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
+    const width = Math.min(480, bitmap.width);
+    const height = Math.max(1, Math.round((bitmap.height / bitmap.width) * width));
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) return;
-    context.drawImage(bitmap, 0, 0, 128, 128);
-    const pixels = context.getImageData(0, 0, 128, 128).data;
-    viewRef.current.projectImage(pixels, 128, 128);
+    context.drawImage(bitmap, 0, 0, width, height);
+    placeDecal(context.getImageData(0, 0, width, height).data, width, height, canvas.toDataURL());
+  }
+
+  function samplePhoto() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 100;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.fillStyle = "#2D6FB6";
+    context.fillRect(0, 0, 160, 100);
+    context.fillStyle = "#C12E1F";
+    context.fillRect(0, 0, 40, 100);
+    placeDecal(context.getImageData(0, 0, 160, 100).data, 160, 100, canvas.toDataURL());
+  }
+
+  function turnIntoColors() {
+    const view = viewRef.current;
+    if (!view || !decal) return;
+    const samples = view.sampleDecal(decal.pixels, decal);
+    const next = mixesForImage(samples, paletteRef.current, modeRef.current);
+    const added = next.length - paletteRef.current.length;
+    commitPalette(next);
+    const painted = view.applyDecal(decal.pixels, decal);
+    setError(
+      painted
+        ? `Colored ${painted.toLocaleString()} triangles${added ? ` and added ${added} mix${added === 1 ? "" : "es"} from the picture` : ""}.`
+        : "Drag the picture over the model, then turn it into colors.",
+    );
+  }
+
+  function moveDecal(event: React.PointerEvent<HTMLElement>, kind: "move" | "handle") {
+    if (!decal) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    decalDrag.current = { kind, x: event.clientX, y: event.clientY, decal: { ...decal } };
+  }
+
+  function dragDecal(event: React.PointerEvent<HTMLElement>) {
+    const start = decalDrag.current;
+    if (!start) return;
+    if (start.kind === "move") {
+      setDecal({ ...start.decal, cx: start.decal.cx + event.clientX - start.x, cy: start.decal.cy + event.clientY - start.y });
+      return;
+    }
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const cx = (rect?.left ?? 0) + start.decal.cx;
+    const cy = (rect?.top ?? 0) + start.decal.cy;
+    const angle0 = Math.atan2(start.y - cy, start.x - cx);
+    const angle1 = Math.atan2(event.clientY - cy, event.clientX - cx);
+    const reach0 = Math.hypot(start.x - cx, start.y - cy) || 1;
+    const reach1 = Math.hypot(event.clientX - cx, event.clientY - cy);
+    setDecal({
+      ...start.decal,
+      rot: start.decal.rot + angle1 - angle0,
+      scale: Math.max(0.05, start.decal.scale * (reach1 / reach0)),
+    });
   }
 
   const limits = mixLimits(mode);
@@ -369,8 +446,8 @@ export function Painter() {
           ))}
           <Button type="button" className="mt-2 h-9 w-full" onClick={() => createMix(mixSlots, mixSlots.map((slotId) => mixAmounts[slotId] ?? 50))}>Add mix</Button>
             <div className="mt-2 grid grid-cols-4 gap-2">
-            {gallery.map((mix) => (
-              <button key={mix.slots.join("-") + mix.percents.join("-")} type="button" title={mix.measured ? "Measured" : "Predicted"} className="h-11 rounded-md border border-white/10" style={{ background: mix.color }} onClick={() => createMix(mix.slots, mix.percents)} />
+            {gallery.map((mix, index) => (
+              <button key={`${index}-${mix.color}-${mix.slots.join("-")}-${mix.percents.join("-")}`} type="button" title={mix.measured ? "Measured" : "Predicted"} className="h-11 rounded-md border border-white/10" style={{ background: mix.color }} onClick={() => createMix(mix.slots, mix.percents)} />
             ))}
           </div>
         </div>
@@ -417,9 +494,49 @@ export function Painter() {
           Image
           <input className="sr-only" type="file" accept="image/*" onChange={(event) => projectImage(event.target.files?.[0])} />
         </label>
+        <Button type="button" variant="outline" className="h-10" onClick={samplePhoto} data-testid="sample-photo">Sample photo</Button>
         <Button type="button" variant="outline" className="h-10" disabled={!stats.canUndo} onClick={() => viewRef.current?.undo()}>Undo</Button>
         <Button type="button" variant="outline" className="h-10" disabled={!stats.canRedo} onClick={() => viewRef.current?.redo()}>Redo</Button>
       </div>
+      <ViewCube theta={camera.theta} phi={camera.phi} onSnap={(face: CubeFace) => viewRef.current?.setView(face)} />
+      {decal && (
+        <>
+          <div
+            className="absolute z-20 touch-none border border-dashed border-teal-200 bg-cover"
+            data-testid="image-decal"
+            style={{
+              left: decal.cx,
+              top: decal.cy,
+              width: decal.width,
+              height: decal.height,
+              transform: `translate(-50%, -50%) rotate(${decal.rot}rad) scale(${decal.scale})`,
+              backgroundImage: `url(${decal.url})`,
+            }}
+            onPointerDown={(event) => moveDecal(event, "move")}
+            onPointerMove={dragDecal}
+            onPointerUp={() => {
+              decalDrag.current = null;
+            }}
+            onWheel={(event) => {
+              event.preventDefault();
+              setDecal((current) => (current ? { ...current, scale: Math.max(0.05, current.scale * Math.exp(-event.deltaY * 0.0015)) } : current));
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Resize and rotate the picture"
+              data-testid="decal-handle"
+              className="absolute -right-4 -bottom-4 h-11 w-11 rounded-full border border-black bg-teal-300"
+              style={{ transform: `scale(${1 / decal.scale})` }}
+              onPointerDown={(event) => moveDecal(event, "handle")}
+            />
+          </div>
+          <div className="absolute top-20 left-1/2 z-30 flex -translate-x-1/2 gap-2">
+            <Button type="button" className="h-11" onClick={turnIntoColors} data-testid="apply-decal">Turn into colors</Button>
+            <Button type="button" variant="outline" className="h-11" onClick={() => setDecal(null)}>Remove picture</Button>
+          </div>
+        </>
+      )}
       {parts.length > 0 && (
         <div className="glass absolute bottom-24 left-3 z-20 max-h-40 w-56 overflow-auto rounded-2xl p-2 text-xs">
           {parts.map((part, index) => (
