@@ -1,4 +1,7 @@
+import { brand } from "@/lib/brand";
+
 export default function SourcePage() {
+  const sourceUrl = process.env.SOURCE_REPO_URL?.trim() || brand.sourceRepoUrl;
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-12 text-foreground/80">
       <p className="font-mono text-xs tracking-[0.2em] text-primary">SOURCE</p>
@@ -19,9 +22,11 @@ export default function SourcePage() {
         owners’ trademarks. STLWKR is not affiliated with Bambu Lab or Labcraft Studio.
       </p>
       <p>
-        The app’s own source is this repository, under the MIT license in <code className="font-mono">LICENSE</code>.
-        Set <code className="font-mono">SOURCE_REPO_URL</code> when the public git address exists so customers can find
-        it. Until then, anyone with the deployment can read the files that were shipped.
+        The app’s own source is this repository, under the MIT license in <code className="font-mono">LICENSE</code>. Read it at{" "}
+        <a className="text-primary underline" href={sourceUrl}>
+          {sourceUrl}
+        </a>
+        . Set <code className="font-mono">SOURCE_REPO_URL</code> to point this link somewhere else.
       </p>
     </main>
   );
