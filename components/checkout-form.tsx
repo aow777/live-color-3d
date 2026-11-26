@@ -81,15 +81,15 @@ export function CheckoutForm({ id }: { id: string }) {
     }
   }
 
-  if (error && !draft) return <main className="mx-auto max-w-3xl px-4 py-16 text-red-300">{error}</main>;
-  if (!draft) return <main className="mx-auto max-w-3xl px-4 py-16 text-zinc-400">Opening checkout…</main>;
+  if (error && !draft) return <main className="mx-auto max-w-3xl px-4 py-16 text-destructive">{error}</main>;
+  if (!draft) return <main className="mx-auto max-w-3xl px-4 py-16 text-muted-foreground">Opening checkout…</main>;
 
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-10 lg:grid-cols-[1.2fr_0.8fr]">
       <form className="glass grid gap-4 rounded-2xl p-5" onSubmit={submit}>
         <h1 className="text-2xl font-medium">Where should we ship the print?</h1>
-        <p className="text-sm text-zinc-400">William prints the coloring you just made and mails that object to you.</p>
-        {payment?.warning && <p className="text-sm text-amber-100">{payment.warning}</p>}
+        <p className="text-sm text-muted-foreground">William prints the coloring you just made and mails that object to you.</p>
+        {payment?.warning && <p className="text-sm note">{payment.warning}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name" value={form.name} onChange={(value) => set("name", value)} />
           <Field label="Email" type="email" value={form.email} onChange={(value) => set("email", value)} />
@@ -105,9 +105,9 @@ export function CheckoutForm({ id }: { id: string }) {
           <Textarea id="notes" className="min-h-24" value={form.notes} onChange={(event) => set("notes", event.target.value)} />
         </div>
         {!draft.quote.fitsBed && (
-          <label className="flex items-start gap-2 text-sm text-amber-100">
+          <label className="flex items-start gap-2 text-sm note">
             <input type="checkbox" className="mt-1" checked={ack} onChange={(event) => setAck(event.target.checked)} />
-            This model may not fit the H3C bed. I still want William to see the order.
+            This model may not fit the {draft.quote.bed.printer}. I still want William to see the order.
           </label>
         )}
         <div className="flex flex-wrap gap-2">
@@ -127,19 +127,19 @@ export function CheckoutForm({ id }: { id: string }) {
             </Button>
           )}
         </div>
-        {error && <p className="text-sm text-red-300">{error}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
         <button type="submit" className={cn(buttonVariants(), "glow h-11 px-4")} disabled={busy} data-testid="pay-start">
           {busy ? "Starting payment…" : `Get it printed · ${formatMoney(draft.quote.totalCents)}`}
         </button>
       </form>
       <aside className="glass h-fit rounded-2xl p-5">
-        <p className="font-mono text-xs tracking-[0.18em] text-teal-200/80">ORDER</p>
+        <p className="font-mono text-xs tracking-[0.18em] text-primary">ORDER</p>
         <h2 className="mt-2 text-xl">{draft.modelName}</h2>
-        <p className="mt-2 font-mono text-2xl text-teal-200">{formatMoney(draft.quote.totalCents)}</p>
-        <p className="mt-2 text-sm text-zinc-400">
+        <p className="mt-2 font-mono text-2xl text-primary">{formatMoney(draft.quote.totalCents)}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
           {draft.quote.colors} color{draft.quote.colors === 1 ? "" : "s"} · about {draft.quote.grams.toFixed(1)} g
         </p>
-        {draft.quote.placeholderRates && <p className="mt-3 text-xs text-amber-100">Placeholder rates.</p>}
+        {draft.quote.placeholderRates && <p className="mt-3 text-xs note">Placeholder rates.</p>}
       </aside>
     </main>
   );

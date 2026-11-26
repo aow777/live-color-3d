@@ -35,7 +35,7 @@ export function ViewCube({
             aria-label={`${face.id} view`}
             data-testid={`cube-${face.id}`}
             onClick={() => onSnap(face.id)}
-            className="absolute inset-0 flex items-center justify-center border border-teal-200/70 bg-black/75 font-mono text-xs text-teal-100 pointer-events-auto"
+            className="pointer-events-auto absolute inset-0 flex items-center justify-center rounded-md border border-primary/50 bg-card/90 font-heading text-xs text-foreground"
             style={{ transform: face.transform, backfaceVisibility: "hidden" }}
           >
             {face.label}

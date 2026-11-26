@@ -1,5 +1,6 @@
 import type { Filament, PricingConfig, Quote } from "./types";
 import type { MeshStats } from "./mesh";
+import { fitsPrinter, scaleToFitFactor, shopPrinter } from "./printers";
 
 export function formatMoney(cents: number): string {
   return (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -14,17 +15,15 @@ export function estimateGrams(stats: MeshStats, config: PricingConfig): number {
 }
 
 export function quotePrint(stats: MeshStats, filaments: Filament[], config: PricingConfig): Quote {
+  const printer = shopPrinter(config.printerId);
   const grams = estimateGrams(stats, config);
   const colors = Math.max(1, filaments.length);
-  const fitsBed =
-    stats.sizeMm.x <= config.bedX + 0.5 &&
-    stats.sizeMm.y <= config.bedY + 0.5 &&
-    stats.sizeMm.z <= config.bedZ + 0.5;
+  const fitsBed = fitsPrinter(stats.sizeMm, printer);
   const lines = [
     {
       label: "Shop base",
       cents: config.baseCents,
-      note: "Placeholder. Covers setup on the H3C.",
+      note: `Placeholder. Covers setup on the ${printer.name}.`,
     },
     {
       label: `Material, about ${grams.toFixed(1)} g`,
@@ -51,12 +50,14 @@ export function quotePrint(stats: MeshStats, filaments: Filament[], config: Pric
     colors,
     sizeMm: stats.sizeMm,
     fitsBed,
+    scaleToFit: scaleToFitFactor(stats.sizeMm, printer),
+    printerId: printer.id,
     bed: {
-      x: config.bedX,
-      y: config.bedY,
-      z: config.bedZ,
-      placeholder: config.bedPlaceholder,
-      printer: config.printerName,
+      x: printer.bedX,
+      y: printer.bedY,
+      z: printer.bedZ,
+      placeholder: false,
+      printer: printer.name,
     },
     lines,
     totalCents,

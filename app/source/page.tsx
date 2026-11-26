@@ -1,15 +1,15 @@
 export default function SourcePage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-12 text-zinc-300">
-      <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">SOURCE</p>
-      <h1 className="text-3xl font-medium text-zinc-50">This shop is original software</h1>
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-12 text-foreground/80">
+      <p className="font-mono text-xs tracking-[0.2em] text-primary">SOURCE</p>
+      <h1 className="text-3xl font-medium text-foreground">This shop is original software</h1>
       <p>
         Live Color 3D, by STLWKR, was written for William Steele’s home print business. The painter, quote, checkout, order store, and shop
         desk are new code. It is not a fork of CthulHue and it does not include CthulHue’s source.
       </p>
       <p>
         The idea — paint a mesh with filament colors, then hand Bambu Studio a 3MF — comes from that kind of tool.
-        The per-triangle <code className="font-mono text-teal-100">paint_color</code> values follow the public
+        The per-triangle <code className="font-mono text-primary">paint_color</code> values follow the public
         TriangleSelector encoding used by Bambu Studio and PrusaSlicer: slot 1 is <code className="font-mono">4</code>,
         slot 2 is <code className="font-mono">8</code>, and later slots use the escape nibble. That encoding was
         reimplemented here. No CthulHue file was copied.

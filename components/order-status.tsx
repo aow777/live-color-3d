@@ -39,31 +39,31 @@ export function OrderStatus({ id }: { id: string }) {
     run().catch((err: Error) => setError(err.message));
   }, [id, params]);
 
-  if (error) return <main className="mx-auto max-w-xl px-4 py-16 text-red-300">{error}</main>;
-  if (!order) return <main className="mx-auto max-w-xl px-4 py-16 text-zinc-400">Looking up the order…</main>;
+  if (error) return <main className="mx-auto max-w-xl px-4 py-16 text-destructive">{error}</main>;
+  if (!order) return <main className="mx-auto max-w-xl px-4 py-16 text-muted-foreground">Looking up the order…</main>;
   const cancelled = params.get("cancelled") === "1" && order.status === "pending_payment";
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-12">
-      <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">{order.id}</p>
+      <p className="font-mono text-xs tracking-[0.2em] text-primary">{order.id}</p>
       <h1 className="text-3xl font-medium">
         {order.status === "pending_payment" ? "This print isn’t paid for yet" : "Your coloring is going to the printer"}
       </h1>
-      {cancelled && <p className="text-amber-100">Checkout was cancelled. You can try the payment again from the quote if it is still open, or contact William.</p>}
+      {cancelled && <p className="note">Checkout was cancelled. You can try the payment again from the quote if it is still open, or contact William.</p>}
       <div className="glass rounded-2xl p-5">
         <p>{order.modelName}</p>
-        <p className="mt-1 font-mono text-teal-200">{formatMoney(order.quote.totalCents)}</p>
-        <p className="mt-2 text-sm text-zinc-400">
+        <p className="mt-1 font-mono text-primary">{formatMoney(order.quote.totalCents)}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
           {order.status} · {order.payment.provider} · ships toward {order.customer.city}, {order.customer.region}
         </p>
         {order.tracking && <p className="mt-2 text-sm">Tracking {order.tracking}</p>}
       </div>
       {order.status === "pending_payment" && order.payment.provider === "sandbox" && (
-        <Link href={`/checkout/sandbox/${order.id}`} className="text-teal-200">
+        <Link href={`/checkout/sandbox/${order.id}`} className="text-primary">
           Finish sandbox payment
         </Link>
       )}
-      <Link href="/" className="text-sm text-zinc-400">
+      <Link href="/" className="text-sm text-muted-foreground">
         Back to the book
       </Link>
     </main>

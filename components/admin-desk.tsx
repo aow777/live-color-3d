@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/pricing";
+import { shopPrinters, type ShopPrinterId } from "@/lib/printers";
 import type { CatalogModel, Filament, Order, PricingConfig } from "@/lib/types";
 
 type Tab = "orders" | "catalog" | "filaments" | "prices";
@@ -38,16 +39,16 @@ export function AdminDesk() {
     fetch("/api/admin/orders").then((response) => setAuthed(response.ok));
   }, []);
 
-  if (authed === null) return <main className="px-4 py-16 text-zinc-400">Checking the shop desk…</main>;
+  if (authed === null) return <main className="px-4 py-16 text-muted-foreground">Checking the shop desk…</main>;
   if (!authed) {
     return (
       <main className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-16">
         <h1 className="text-3xl font-medium">Shop desk</h1>
-        <p className="text-sm text-zinc-400">William’s password. Set ADMIN_PASSWORD in the server environment. It is never stored in the page.</p>
+        <p className="text-sm text-muted-foreground">William’s password. Set ADMIN_PASSWORD in the server environment. It is never stored in the page.</p>
         <form className="glass grid gap-3 rounded-2xl p-5" onSubmit={login}>
           <Label htmlFor="password">Password</Label>
           <Input id="password" className="h-11" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          {error && <p className="text-sm text-red-300">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
           <button type="submit" className={cn(buttonVariants(), "h-11 px-4")}>Open the desk</button>
         </form>
       </main>
@@ -120,8 +121,8 @@ function Orders() {
 
   return (
     <div className="grid gap-3">
-      {error && <p className="text-sm text-red-300">{error}</p>}
-      {orders.length === 0 && <p className="text-zinc-400">No orders yet.</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {orders.length === 0 && <p className="text-muted-foreground">No orders yet.</p>}
       {orders.map((order) => (
         <article key={order.id} className="glass grid gap-3 rounded-2xl p-4 md:grid-cols-[1.4fr_1fr]">
           <div>
@@ -131,17 +132,17 @@ function Orders() {
               {order.payment.provider === "sandbox" && <Badge variant="outline">sandbox</Badge>}
             </div>
             <p className="mt-1">{order.modelName}</p>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-muted-foreground">
               {order.customer.name} · {order.customer.email} · {order.customer.city}, {order.customer.region}
             </p>
-            <p className="mt-1 font-mono text-teal-200">{formatMoney(order.quote.totalCents)}</p>
-            <p className="text-xs text-zinc-500">
+            <p className="mt-1 font-mono text-primary">{formatMoney(order.quote.totalCents)}</p>
+            <p className="text-xs text-foreground0">
               Webhook {order.webhook?.ok ? "delivered" : order.webhook?.error || "not sent"} · Email {order.email?.ok ? "sent" : order.email?.error || "not sent"}
             </p>
-            {order.customer.notes && <p className="mt-2 text-sm text-zinc-300">Note: {order.customer.notes}</p>}
+            {order.customer.notes && <p className="mt-2 text-sm text-foreground/80">Note: {order.customer.notes}</p>}
           </div>
           <div className="grid content-start gap-2">
-            <a className="text-sm text-teal-200" href={`/api/orders/${order.id}/file`}>
+            <a className="text-sm text-primary" href={`/api/orders/${order.id}/file`}>
               Download 3MF
             </a>
             <Label htmlFor={`track-${order.id}`}>Tracking</Label>
@@ -215,7 +216,7 @@ function Catalog() {
 
   return (
     <div className="grid gap-4">
-      {error && <p className="text-sm text-red-300">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <form className="glass grid gap-3 rounded-2xl p-4 md:grid-cols-2" onSubmit={(event) => event.preventDefault()}>
         <div className="grid gap-2">
           <Label htmlFor="model-name">Name</Label>
@@ -225,7 +226,7 @@ function Catalog() {
           <Label htmlFor="model-blurb">Description</Label>
           <Input id="model-blurb" className="h-11" value={blurb} onChange={(event) => setBlurb(event.target.value)} />
         </div>
-        <label className="text-sm text-teal-200 md:col-span-2">
+        <label className="text-sm text-primary md:col-span-2">
           Add an STL
           <input className="sr-only" type="file" accept=".stl" onChange={(event) => add(event.target.files?.[0])} />
         </label>
@@ -234,7 +235,7 @@ function Catalog() {
         <article key={model.id} className="glass flex flex-wrap items-center gap-3 rounded-2xl p-4">
           <div className="min-w-0 flex-1">
             <p>{model.name}</p>
-            <p className="text-sm text-zinc-400">{model.blurb}</p>
+            <p className="text-sm text-muted-foreground">{model.blurb}</p>
           </div>
           {model.example && <Badge variant="outline">Example</Badge>}
           <Button
@@ -298,7 +299,7 @@ function PaletteEditor() {
         }
       }}
     >
-      <p className="text-sm text-zinc-400">These are the only colors a customer can paint with. Defaults are Bambu PLA Basic colors William can edit.</p>
+      <p className="text-sm text-muted-foreground">These are the only colors a customer can paint with. Defaults are Bambu PLA Basic colors William can edit.</p>
       {palette.map((filament, index) => (
         <div key={index} className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-[auto_1fr_8rem_1fr_auto] sm:items-center">
           <span className="size-8 rounded-full border border-white/20" style={{ background: filament.hex }} />
@@ -323,7 +324,7 @@ function PaletteEditor() {
           Save rack
         </button>
       </div>
-      {message && <p className="text-sm text-teal-100">{message}</p>}
+      {message && <p className="text-sm text-primary">{message}</p>}
     </form>
   );
 
@@ -345,16 +346,13 @@ function Prices() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (!pricing) return <p className="text-zinc-400">Loading rates…</p>;
+  if (!pricing) return <p className="text-muted-foreground">Loading rates…</p>;
 
   const fields: { key: keyof PricingConfig; label: string }[] = [
     { key: "baseCents", label: "Base (cents)" },
     { key: "perGramCents", label: "Per gram (cents)" },
     { key: "extraColorCents", label: "Each extra color (cents)" },
     { key: "shippingCents", label: "Shipping (cents)" },
-    { key: "bedX", label: "Bed X mm" },
-    { key: "bedY", label: "Bed Y mm" },
-    { key: "bedZ", label: "Bed Z mm" },
     { key: "wallThicknessMm", label: "Wall thickness mm" },
     { key: "infill", label: "Infill 0–1" },
   ];
@@ -377,7 +375,20 @@ function Prices() {
         }
       }}
     >
-      <p className="text-sm text-amber-100 md:col-span-2">
+      <div className="grid gap-2 md:col-span-2">
+        <Label>Printer</Label>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(shopPrinters) as ShopPrinterId[]).map((id) => (
+            <Button key={id} type="button" variant={pricing.printerId === id ? "default" : "outline"} className="h-11" onClick={() => setPricing({ ...pricing, printerId: id })}>
+              {shopPrinters[id].name}
+            </Button>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {shopPrinters[pricing.printerId || "h3c"].blurb} Bed {shopPrinters[pricing.printerId || "h3c"].bedX} × {shopPrinters[pricing.printerId || "h3c"].bedY} × {shopPrinters[pricing.printerId || "h3c"].bedZ} mm. This is the default for new colorings. A customer can still pick the other machine before they pay.
+        </p>
+      </div>
+      <p className="text-sm text-muted-foreground md:col-span-2">
         Seeded numbers are placeholders. Change them to what you actually charge, then turn off the placeholder flag.
       </p>
       {fields.map((field) => (
@@ -397,7 +408,7 @@ function Prices() {
         <input
           type="checkbox"
           checked={pricing.placeholder}
-          onChange={(event) => setPricing({ ...pricing, placeholder: event.target.checked, bedPlaceholder: event.target.checked })}
+          onChange={(event) => setPricing({ ...pricing, placeholder: event.target.checked })}
         />
         Show the placeholder warning to customers
       </label>
@@ -408,7 +419,7 @@ function Prices() {
       <button type="submit" className={cn(buttonVariants(), "h-11 px-4 md:col-span-2")}>
         Save rates
       </button>
-      {message && <p className="text-sm text-teal-100 md:col-span-2">{message}</p>}
+      {message && <p className="text-sm text-primary md:col-span-2">{message}</p>}
     </form>
   );
 }

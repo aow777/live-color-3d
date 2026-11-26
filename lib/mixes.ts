@@ -1,5 +1,6 @@
 import { mixLimits } from "./limits";
 import { previewMix } from "./mixer";
+import type { ShopPrinterId } from "./printers";
 import type { Filament, PrinterMode } from "./types";
 
 export function physicalSlots(palette: Filament[]): number[] {
@@ -23,8 +24,9 @@ export function addMix(
   components: number[],
   rawPercents: number[],
   mode: PrinterMode,
+  printerId?: ShopPrinterId,
 ): { palette: Filament[]; slot: number } | { error: string } {
-  const limits = mixLimits(mode);
+  const limits = mixLimits(mode, printerId);
   const unique = [...new Set(components)];
   if (unique.length < 2) return { error: "A mix needs at least two spools." };
   if (unique.length > limits.maxComponents) {
@@ -79,8 +81,9 @@ export function shadeRamp(
   shade: number,
   steps: number,
   mode: PrinterMode,
+  printerId?: ShopPrinterId,
 ): { palette: Filament[]; slots: number[] } | { error: string } {
-  const limits = mixLimits(mode);
+  const limits = mixLimits(mode, printerId);
   const from = recipeOf(palette, base);
   const to = recipeOf(palette, shade);
   if (!from || !to) return { error: "Pick two colors that are still on the palette." };
@@ -116,6 +119,7 @@ export function shadeRamp(
       components,
       components.map((slot) => recipe[slot] * 100),
       mode,
+      printerId,
     );
     if ("error" in added) return added;
     next = added.palette;

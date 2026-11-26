@@ -1,11 +1,12 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { CatalogModel, Draft, Filament, Order, OrderStatus, PricingConfig, Quote } from "./types";
+import type { CatalogModel, Draft, Filament, Order, OrderStatus, PricingConfig, PrinterMode, Quote } from "./types";
 import { HttpError } from "./http";
 import { isHexColor } from "./color";
 import { meshStats } from "./mesh";
 import { quotePrint } from "./pricing";
-import { compactAssignment, parse3mf } from "./threemf";
+import { isShopPrinterId, shopPrinter, type ShopPrinterId } from "./printers";
+import { buildPainted3mf, compactAssignment, parse3mf } from "./threemf";
 import { isSafeId, newId, newToken } from "./ids";
 
 const dataRoot = () => process.env.DATA_DIR || path.join(process.cwd(), "data");
@@ -51,8 +52,23 @@ async function writeConfig<T>(name: string, value: T) {
   await fs.rename(tmp, file);
 }
 
+export function normalizePricing(config: PricingConfig): PricingConfig {
+  const printer = shopPrinter(config.printerId);
+  return {
+    ...config,
+    currency: "usd",
+    placeholder: Boolean(config.placeholder),
+    printerId: printer.id,
+    printerName: printer.name,
+    bedX: printer.bedX,
+    bedY: printer.bedY,
+    bedZ: printer.bedZ,
+    bedPlaceholder: false,
+  };
+}
+
 export function getPricing() {
-  return readConfig<PricingConfig>("pricing.json");
+  return readConfig<PricingConfig>("pricing.json").then(normalizePricing);
 }
 
 export function savePricing(config: PricingConfig) {
@@ -60,14 +76,9 @@ export function savePricing(config: PricingConfig) {
     if (config.baseCents < 0 || config.perGramCents < 0 || config.extraColorCents < 0 || config.shippingCents < 0) {
       throw new HttpError(400, "Prices can't be negative.");
     }
-    if (config.bedX < 10 || config.bedY < 10 || config.bedZ < 10) {
-      throw new HttpError(400, "The bed size is too small to be the H3C.");
-    }
-    config.currency = "usd";
-    config.placeholder = Boolean(config.placeholder);
-    config.bedPlaceholder = Boolean(config.bedPlaceholder);
-    await writeConfig("pricing.json", config);
-    return config;
+    const next = normalizePricing(config);
+    await writeConfig("pricing.json", next);
+    return next;
   });
 }
 
@@ -128,7 +139,7 @@ async function writeList<T>(name: string, rows: T[]) {
   await writeConfig(name, rows);
 }
 
-export async function priceBytes(bytes: Uint8Array): Promise<Quote> {
+export async function priceBytes(bytes: Uint8Array, printerId?: ShopPrinterId): Promise<Quote> {
   const model = await parse3mf(bytes);
   const palette = await getPalette();
   const fromFile: Filament[] = model.filaments.length
@@ -139,7 +150,9 @@ export async function priceBytes(bytes: Uint8Array): Promise<Quote> {
       });
   if (!fromFile.length && palette[0]) fromFile.push(palette[0]);
   const packed = compactAssignment(model.paint, fromFile);
-  return quotePrint(meshStats(model.verts, model.tris), packed.filaments, await getPricing());
+  const pricing = await getPricing();
+  const printer = shopPrinter(printerId ?? pricing.printerId);
+  return quotePrint(meshStats(model.verts, model.tris), packed.filaments, { ...pricing, printerId: printer.id });
 }
 
 export async function createUpload(name: string, kind: "stl" | "3mf", bytes: Uint8Array) {
@@ -170,8 +183,12 @@ export async function createDraft(input: {
   source: "catalog" | "upload";
   catalogId?: string;
   bytes: Uint8Array;
+  printerId?: ShopPrinterId;
+  exportMode?: PrinterMode;
 }) {
-  const quote = await priceBytes(input.bytes);
+  const pricing = await getPricing();
+  const printer = shopPrinter(input.printerId ?? pricing.printerId);
+  const quote = await priceBytes(input.bytes, printer.id);
   const id = newId("qt");
   const draft: Draft = {
     id,
@@ -180,6 +197,8 @@ export async function createDraft(input: {
     source: input.source,
     catalogId: input.catalogId,
     quote,
+    printerId: printer.id,
+    exportMode: input.exportMode === "toolchanger" ? "toolchanger" : "bambu",
   };
   await locked(async () => {
     await fs.writeFile(path.join(dataRoot(), "files", `draft-${id}.3mf`), input.bytes);
@@ -200,7 +219,7 @@ export async function getDraft(id: string) {
 
 export async function refreshDraft(id: string) {
   const draft = await getDraft(id);
-  const quote = await priceBytes(await readDraftFile(id));
+  const quote = await priceBytes(await readDraftFile(id), draft.printerId ?? draft.quote.printerId);
   await locked(async () => {
     const drafts = await readList<Draft>("drafts.json");
     const row = drafts.find((item) => item.id === id);
@@ -208,6 +227,53 @@ export async function refreshDraft(id: string) {
     await writeList("drafts.json", drafts);
   });
   return { ...draft, quote };
+}
+
+async function rewriteDraftFile(id: string, printerId: ShopPrinterId, scale: number) {
+  const draft = await getDraft(id);
+  const model = await parse3mf(await readDraftFile(id));
+  const printer = shopPrinter(printerId);
+  const palette = await getPalette();
+  const filaments = model.filaments.length
+    ? model.filaments
+    : model.filamentHexes.map((hex, index) => palette.find((item) => item.hex.toLowerCase() === hex.toLowerCase()) ?? { name: `Filament ${index + 1}`, hex, line: "PLA" });
+  const mode = draft.exportMode === "toolchanger" ? "toolchanger" : "bambu";
+  const bytes = await buildPainted3mf({
+    name: draft.modelName,
+    verts: model.verts,
+    tris: model.tris,
+    paint: model.paint,
+    filaments: filaments.length ? filaments : palette.slice(0, 1),
+    bed: { x: printer.bedX, y: printer.bedY, z: printer.bedZ },
+    mode,
+    printer: printer.id,
+    scale,
+  });
+  const quote = await priceBytes(bytes, printer.id);
+  await locked(async () => {
+    await fs.writeFile(path.join(dataRoot(), "files", `draft-${id}.3mf`), bytes);
+    const drafts = await readList<Draft>("drafts.json");
+    const row = drafts.find((item) => item.id === id);
+    if (row) {
+      row.quote = quote;
+      row.printerId = printer.id;
+    }
+    await writeList("drafts.json", drafts);
+  });
+  return { ...draft, quote, printerId: printer.id };
+}
+
+export async function retargetDraft(id: string, printerId: ShopPrinterId) {
+  if (!isShopPrinterId(printerId)) throw new HttpError(400, "Pick the H3C or the P3C.");
+  return rewriteDraftFile(id, printerId, 1);
+}
+
+export async function scaleDraftToFit(id: string) {
+  const draft = await getDraft(id);
+  const printer = shopPrinter(draft.printerId ?? draft.quote.printerId);
+  const factor = draft.quote.scaleToFit && draft.quote.scaleToFit < 1 ? draft.quote.scaleToFit : 1;
+  if (factor >= 1) return draft;
+  return rewriteDraftFile(id, printer.id, factor);
 }
 
 async function readDraftFile(id: string) {
@@ -260,12 +326,12 @@ export async function createOrderFromDraft(input: {
 }) {
   const draft = await getDraft(input.draftId);
   const bytes = await readDraftFile(draft.id);
-  const quote = await priceBytes(bytes);
+  const quote = await priceBytes(bytes, draft.printerId ?? draft.quote.printerId);
   if (quote.totalCents !== input.expectedTotalCents) {
     throw new HttpError(409, "The quote changed. Review the new total before paying.");
   }
   if (!quote.fitsBed && !input.oversizedAck) {
-    throw new HttpError(400, "This model may not fit the H3C bed. Confirm that before paying.");
+    throw new HttpError(400, `This model may not fit the ${quote.bed.printer}. Confirm that before paying.`);
   }
   const order: Order = {
     id: newId("wk"),

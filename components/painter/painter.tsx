@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { mixLimits } from "@/lib/limits";
+import { meshStats } from "@/lib/mesh";
+import { fitsPrinter, scaleToFitFactor, shopPrinter, shopPrinters, type ShopPrinterId } from "@/lib/printers";
+import { restoreTheme, toggleTheme } from "@/lib/theme";
 import { addMix, shadeRamp } from "@/lib/mixes";
 import { galleryFor, paletteSwatches } from "@/lib/mixer";
 import { mixesForImage, type DecalPose } from "@/lib/decal";
@@ -32,6 +35,9 @@ export function Painter() {
   const [symmetry, setSymmetry] = useState<"off" | "x" | "y">("off");
   const [outline, setOutline] = useState(false);
   const [mode, setMode] = useState<PrinterMode>("bambu");
+  const [printerId, setPrinterId] = useState<ShopPrinterId>("h3c");
+  const [fitAsk, setFitAsk] = useState<{ factor: number } | null>(null);
+  const [theme, setTheme] = useState<"day" | "night">("day");
   const [modelName, setModelName] = useState("Painted model");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,6 +51,7 @@ export function Painter() {
   const decalDrag = useRef<{ kind: "move" | "handle"; x: number; y: number; decal: NonNullable<typeof decal> } | null>(null);
   const paletteRef = useRef(palette);
   const modeRef = useRef(mode);
+  const printerRef = useRef(printerId);
   const toolRef = useRef(tool);
   const slotRef = useRef(slot);
   const baseRef = useRef(baseSlot);
@@ -55,6 +62,7 @@ export function Painter() {
   const modelRef = useRef({ name: "Painted model", source: "upload" as "catalog" | "upload", catalogId: "" });
   paletteRef.current = palette;
   modeRef.current = mode;
+  printerRef.current = printerId;
 
   useEffect(() => {
     toolRef.current = tool;
@@ -78,7 +86,7 @@ export function Painter() {
       getSymmetry: () => symmetryRef.current,
       getOutline: () => outlineRef.current,
       ensureRamp: (base, shade, count) => {
-        const result = shadeRamp(paletteRef.current, base, shade, count, modeRef.current);
+        const result = shadeRamp(paletteRef.current, base, shade, count, modeRef.current, printerRef.current);
         if ("error" in result) {
           setError(result.error);
           return null;
@@ -102,6 +110,12 @@ export function Painter() {
         if (!shopRes.ok) throw new Error(shopJson.error || "The shop palette didn't load.");
         if (cancel) return;
         setShop(shopJson);
+        const savedPrinter = localStorage.getItem("stlwkr-printer");
+        const initialPrinter = savedPrinter === "p3c" || savedPrinter === "h3c" ? savedPrinter : shopJson.pricing.printerId || "h3c";
+        setPrinterId(initialPrinter);
+        printerRef.current = initialPrinter;
+        restoreTheme();
+        setTheme(document.documentElement.dataset.theme === "night" ? "night" : "day");
         const modelId = params.get("model");
         const uploadId = params.get("upload");
         let buffer: ArrayBuffer;
@@ -146,7 +160,7 @@ export function Painter() {
   }
 
   function createMix(components: number[], percents: number[]) {
-    const result = addMix(palette, components, percents, mode);
+    const result = addMix(palette, components, percents, mode, printerId);
     if ("error" in result) {
       setError(result.error);
       return;
@@ -156,26 +170,45 @@ export function Painter() {
     setSlot(result.slot);
   }
 
-  async function quote() {
+  async function quote(scale: boolean, confirmed = false) {
     const view = viewRef.current;
     if (!view || !shop) return;
+    const printer = shopPrinter(printerRef.current);
+    const snap = view.snapshot();
+    const size = meshStats(snap.verts, snap.tris).sizeMm;
+    const factor = scaleToFitFactor(size, printer);
+    if (!scale && !confirmed && !fitsPrinter(size, printer)) {
+      setFitAsk({ factor });
+      return;
+    }
+    setFitAsk(null);
     setBusy(true);
     setError("");
     try {
-      const snap = view.snapshot();
       const bytes = await buildPainted3mf({
         name: modelRef.current.name,
         verts: snap.verts,
         tris: snap.tris,
         paint: snap.paint,
         filaments: paletteRef.current,
-        bed: { x: shop.pricing.bedX, y: shop.pricing.bedY, z: shop.pricing.bedZ },
+        bed: { x: printer.bedX, y: printer.bedY, z: printer.bedZ },
         mode,
+        printer: printer.id,
+        scale: scale ? factor : 1,
       });
       const form = new FormData();
       const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       form.set("file", new Blob([copy]), "painted.3mf");
-      form.set("meta", JSON.stringify({ modelName: modelRef.current.name, source: modelRef.current.source, catalogId: modelRef.current.catalogId || undefined }));
+      form.set(
+        "meta",
+        JSON.stringify({
+          modelName: modelRef.current.name,
+          source: modelRef.current.source,
+          catalogId: modelRef.current.catalogId || undefined,
+          printerId: printer.id,
+          exportMode: mode,
+        }),
+      );
       const response = await fetch("/api/drafts", { method: "POST", body: form });
       const data = (await response.json()) as { id?: string; error?: string };
       if (!response.ok || !data.id) throw new Error(data.error || "The quote didn't save.");
@@ -354,7 +387,8 @@ export function Painter() {
     });
   }
 
-  const limits = mixLimits(mode);
+  const limits = mixLimits(mode, printerId);
+  const chosen = shopPrinter(printerId);
   const physical = palette.map((filament, index) => ({ filament, slot: index + 1 })).filter((item) => !item.filament.mixed);
   const gallery = galleryFor(
     physical.map((item) => ({ slot: item.slot, hex: item.filament.hex })),
@@ -367,62 +401,76 @@ export function Painter() {
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-2 p-3">
         <Link href="/" className="glass pointer-events-auto rounded-full px-3 py-2 font-mono text-xs tracking-[0.16em]">
           {brand.name}
-          <span className="ml-2 text-[10px] text-zinc-400">{brand.byline}</span>
+          <span className="ml-2 text-[10px] text-muted-foreground">{brand.byline}</span>
         </Link>
         <button
           type="button"
           className="glass pointer-events-auto rounded-full px-3 py-2 font-mono text-[10px] tracking-[0.14em]"
-          onClick={() => {
-            const next = document.documentElement.dataset.theme === "day" ? "night" : "day";
-            document.documentElement.dataset.theme = next;
-            localStorage.setItem("stlwkr-theme", next);
-          }}
+          onClick={() => setTheme(toggleTheme())}
         >
-          Night
+          {theme === "night" ? "Day" : "Night"}
         </button>
         <div className="glass pointer-events-auto hidden min-w-0 rounded-full px-3 py-2 text-sm sm:block">
           <span className="truncate">{modelName}</span>
-          <span className="ml-2 font-mono text-[10px] tracking-[0.14em] text-teal-200/80">PAGE</span>
+          <span className="ml-2 font-mono text-[10px] tracking-[0.14em] text-primary">PAGE</span>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <p className="glass hidden rounded-full px-3 py-2 font-mono text-xs text-zinc-300 lg:block">
+          <p className="glass hidden rounded-full px-3 py-2 font-mono text-xs text-foreground/80 lg:block">
             {ready ? `${stats.triangles.toLocaleString()} tris · ${stats.colors} colors` : "Loading model"}
           </p>
-          <Button className="glow pointer-events-auto h-11 px-4" disabled={!ready || busy} onClick={quote} data-testid="quote-button">
+          <Button className="glow pointer-events-auto h-11 px-4" disabled={!ready || busy} onClick={() => quote(false)} data-testid="quote-button">
             {busy ? "Working…" : "Get it printed"}
           </Button>
         </div>
       </header>
 
       <aside className="glass absolute top-20 right-3 z-10 hidden max-h-[46dvh] w-56 flex-col gap-2 overflow-auto rounded-2xl p-3 lg:flex">
-        <p className="font-mono text-[10px] tracking-[0.18em] text-teal-200/80">VIEW</p>
+        <p className="font-mono text-[10px] tracking-[0.18em] text-primary">VIEW</p>
         <div className="grid grid-cols-3 gap-1">
           {(["front", "back", "left", "right", "top"] as const).map((face) => (
             <Button key={face} type="button" variant="outline" className="h-9 capitalize" onClick={() => viewRef.current?.setView(face)}>{face}</Button>
           ))}
         </div>
-        <p className="font-mono text-[10px] tracking-[0.18em] text-teal-200/80">SLICER</p>
-        <Button type="button" variant={mode === "bambu" ? "default" : "outline"} className="h-9" onClick={() => setMode("bambu")}>Bambu H3C</Button>
+        <p className="font-mono text-[10px] tracking-[0.18em] text-primary">PRINTER</p>
+        {(["h3c", "p3c"] as const).map((id) => (
+          <Button
+            key={id}
+            type="button"
+            variant={printerId === id ? "default" : "outline"}
+            className="h-9"
+            onClick={() => {
+              setPrinterId(id);
+              localStorage.setItem("stlwkr-printer", id);
+            }}
+          >
+            {shopPrinters[id].name.replace("Bambu Lab ", "")}
+          </Button>
+        ))}
+        <p className="text-[11px] text-muted-foreground">{chosen.blurb}</p>
+        <p className="font-mono text-[10px] tracking-[0.18em] text-primary">SLICER</p>
+        <Button type="button" variant={mode === "bambu" ? "default" : "outline"} className="h-9" onClick={() => setMode("bambu")}>Bambu Studio</Button>
         <Button type="button" variant={mode === "toolchanger" ? "default" : "outline"} className="h-9" onClick={() => setMode("toolchanger")}>Snapmaker / Full Spectrum</Button>
-        <p className="text-[11px] text-zinc-400">
-          {mode === "bambu" ? "32 spools, 64 mixes, 2 or 3 spools each." : "4 heads, 64 mixes, up to 4 spools each."}
+        <p className="text-[11px] text-muted-foreground">
+          {mode === "bambu"
+            ? `${chosen.name}: ${limits.maxPhysical} spools, ${limits.maxMixes} mixes, 2 or 3 spools each. Bed ${chosen.bedX} × ${chosen.bedY} × ${chosen.bedZ} mm.`
+            : "Snapmaker still uses 4 heads, 64 mixes, up to 4 spools each."}
         </p>
         <Button type="button" variant="outline" className="h-9" onClick={downloadSwatches} disabled={busy}>Swatch tiles</Button>
       </aside>
 
       <aside className="glass absolute top-20 left-3 z-10 flex max-h-[42dvh] w-[min(18rem,calc(100%-1.5rem))] flex-col gap-1 overflow-auto rounded-2xl p-2 sm:max-h-[calc(100%-11rem)]">
-        <p className="px-2 pt-1 font-mono text-[10px] tracking-[0.18em] text-teal-200/80">FILAMENTS AND MIXES</p>
+        <p className="px-2 pt-1 font-mono text-[10px] tracking-[0.18em] text-primary">FILAMENTS AND MIXES</p>
         {palette.map((filament, index) => (
-          <button key={`${filament.name}-${index}`} type="button" onClick={() => setSlot(index + 1)} className={`flex min-h-11 items-center gap-2 rounded-xl px-2 text-left ${slot === index + 1 ? "bg-teal-300/15 ring-1 ring-teal-300/60" : "hover:bg-white/5"}`}>
+          <button key={`${filament.name}-${index}`} type="button" onClick={() => setSlot(index + 1)} className={`flex min-h-11 items-center gap-2 rounded-xl px-2 text-left ${slot === index + 1 ? "bg-primary/15 ring-1 ring-primary" : "hover:bg-muted"}`}>
             <span className="size-6 shrink-0 rounded-full border border-white/20" style={{ background: filament.hex }} />
             <span className="min-w-0">
               <span className="block truncate text-sm">{filament.name}</span>
-              <span className="block font-mono text-[10px] text-zinc-400">{filament.mixed ? "Mix" : filament.line}</span>
+              <span className="block font-mono text-[10px] text-muted-foreground">{filament.mixed ? "Mix" : filament.line}</span>
             </span>
           </button>
         ))}
-        <div className="mt-2 rounded-xl border border-teal-300/20 p-2">
-          <p className="font-mono text-[10px] tracking-[0.16em] text-teal-200/80">NEW MIX</p>
+        <div className="mt-2 rounded-xl border border-border p-2">
+          <p className="font-mono text-[10px] tracking-[0.16em] text-primary">NEW MIX</p>
           {physical.map((item) => (
             <label key={item.slot} className="mt-1 flex items-center gap-2 text-xs">
               <input
@@ -465,19 +513,33 @@ export function Painter() {
         ))}
         <Button type="button" variant="outline" className="h-10" onClick={() => viewRef.current?.fillAll()} disabled={!ready}>Fill all</Button>
         <Button type="button" variant="outline" className="h-10" disabled={!stats.selected} onClick={() => viewRef.current?.paintSelection()}>Paint inside</Button>
-        <label className="flex items-center gap-2 px-1 font-mono text-[11px] text-zinc-300">
+        <label className="flex items-center gap-2 px-1 font-mono text-[11px] text-foreground/80">
           {radius.toFixed(0)}mm
-          <input type="range" min={0.8} max={18} step={0.2} value={radius} onChange={(event) => setRadius(Number(event.target.value))} className="w-20 accent-teal-300" />
+          <input type="range" min={0.8} max={18} step={0.2} value={radius} onChange={(event) => setRadius(Number(event.target.value))} className="w-20 accent-primary" />
         </label>
-        <label className="flex items-center gap-2 font-mono text-[11px] text-zinc-300">
+        <label className="flex items-center gap-2 font-mono text-[11px] text-foreground/80">
           Shade {steps}
-          <input type="range" min={2} max={6} step={1} value={steps} onChange={(event) => setSteps(Number(event.target.value))} className="w-16 accent-teal-300" />
+          <input type="range" min={2} max={6} step={1} value={steps} onChange={(event) => setSteps(Number(event.target.value))} className="w-16 accent-primary" />
         </label>
         <Button type="button" variant="outline" className="h-10" onClick={() => setBaseSlot(slot)}>Base</Button>
         {(["off", "x", "y"] as const).map((value) => (
           <Button key={value} type="button" variant={symmetry === value ? "default" : "outline"} className="h-10" onClick={() => setSymmetry(value)}>{value === "off" ? "Mirror off" : value === "x" ? "Left/right" : "Front/back"}</Button>
         ))}
         <Button type="button" variant={outline ? "default" : "outline"} className="h-10" onClick={() => setOutline((on) => !on)}>Outline</Button>
+        {(["h3c", "p3c"] as const).map((id) => (
+          <Button
+            key={id}
+            type="button"
+            variant={printerId === id ? "default" : "outline"}
+            className="h-10 lg:hidden"
+            onClick={() => {
+              setPrinterId(id);
+              localStorage.setItem("stlwkr-printer", id);
+            }}
+          >
+            {id === "h3c" ? "H3C" : "P3C"}
+          </Button>
+        ))}
         <Button type="button" variant="outline" className="h-10" onClick={() => setParts(viewRef.current?.parts() ?? [])}>Parts</Button>
         <Button
           type="button"
@@ -490,7 +552,7 @@ export function Painter() {
         >
           Check
         </Button>
-        <label className="flex h-10 cursor-pointer items-center rounded-lg border border-teal-300/30 px-3 text-sm">
+        <label className="flex h-10 cursor-pointer items-center rounded-lg border border-border px-3 text-sm">
           Image
           <input className="sr-only" type="file" accept="image/*" onChange={(event) => projectImage(event.target.files?.[0])} />
         </label>
@@ -502,7 +564,7 @@ export function Painter() {
       {decal && (
         <>
           <div
-            className="absolute z-20 touch-none border border-dashed border-teal-200 bg-cover"
+            className="absolute z-20 touch-none border border-dashed border-primary bg-cover"
             data-testid="image-decal"
             style={{
               left: decal.cx,
@@ -526,7 +588,7 @@ export function Painter() {
               type="button"
               aria-label="Resize and rotate the picture"
               data-testid="decal-handle"
-              className="absolute -right-4 -bottom-4 h-11 w-11 rounded-full border border-black bg-teal-300"
+              className="absolute -right-4 -bottom-4 h-11 w-11 rounded-full border border-black bg-primary"
               style={{ transform: `scale(${1 / decal.scale})` }}
               onPointerDown={(event) => moveDecal(event, "handle")}
             />
@@ -547,10 +609,23 @@ export function Painter() {
           ))}
         </div>
       )}
-      <p className="pointer-events-none absolute bottom-24 left-1/2 z-10 hidden -translate-x-1/2 font-mono text-[11px] text-zinc-400 xl:block">
+      <p className="pointer-events-none absolute bottom-24 left-1/2 z-10 hidden -translate-x-1/2 font-mono text-[11px] text-muted-foreground xl:block">
         Pencil paints. One finger orbits. Pinch zooms. Right-drag orbits. Shift-drag pans.
       </p>
-      {error && <div className="glass absolute top-20 right-3 left-3 z-30 rounded-2xl p-4 text-sm sm:left-auto sm:w-96"><p>{error}</p><button type="button" className="mt-2 text-teal-200" onClick={() => setError("")}>Dismiss</button></div>}
+      {fitAsk && (
+        <div className="glass absolute top-20 right-3 left-3 z-30 rounded-2xl p-4 text-sm sm:left-auto sm:w-96" data-testid="fit-warning">
+          <p>
+            This page is bigger than the {chosen.name} ({chosen.bedX} × {chosen.bedY} × {chosen.bedZ} mm). Scale it to {Math.round(fitAsk.factor * 100)}% so it fits, or send this size and William can split it.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="button" className="h-11" onClick={() => quote(true, true)} data-testid="scale-to-fit">Scale to fit</Button>
+            <Button type="button" variant="outline" className="h-11" onClick={() => quote(false, true)} data-testid="keep-size">
+              Keep this size
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && <div className="glass absolute top-20 right-3 left-3 z-30 rounded-2xl p-4 text-sm sm:left-auto sm:w-96"><p>{error}</p><button type="button" className="mt-2 text-primary" onClick={() => setError("")}>Dismiss</button></div>}
     </div>
   );
 }

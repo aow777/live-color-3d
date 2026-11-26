@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { shopPrinter, type ShopPrinterId } from "./printers";
 import type { Filament } from "./types";
 import { decodeFilamentSlot, encodeFilamentSlot } from "./paint-color";
 import { meshStats, weldPositions } from "./mesh";
@@ -65,14 +66,20 @@ function ratioList(filament: Filament): string {
   return percents.map((value) => (value / sum).toFixed(4)).join(",");
 }
 
-function projectSettings(filaments: Filament[], bed: { x: number; y: number; z: number }, mode: "bambu" | "toolchanger"): string {
+function projectSettings(
+  filaments: Filament[],
+  bed: { x: number; y: number; z: number },
+  mode: "bambu" | "toolchanger",
+  printer: ShopPrinterId = "h3c",
+): string {
   const count = Math.max(1, filaments.length);
   const anyMix = filaments.some((filament) => filament.mixed);
+  const machine = shopPrinter(printer);
   const settings: Record<string, unknown> = {
     from: "project",
     version: "2.2.0.0",
-    printer_model: mode === "toolchanger" ? "Snapmaker U1" : "Bambu Lab H3C",
-    printer_settings_id: mode === "toolchanger" ? "Snapmaker U1 0.4 nozzle" : "Bambu Lab H3C 0.4 nozzle",
+    printer_model: mode === "toolchanger" ? "Snapmaker U1" : machine.name,
+    printer_settings_id: mode === "toolchanger" ? "Snapmaker U1 0.4 nozzle" : machine.settingsId,
     printable_height: String(bed.z),
     printable_area: ["0x0", `${bed.x}x0`, `${bed.x}x${bed.y}`, `0x${bed.y}`],
     bed_exclude_area: [] as string[],
@@ -229,10 +236,16 @@ export async function buildPainted3mf(input: {
   filaments: Filament[];
   bed: { x: number; y: number; z: number };
   mode?: "bambu" | "toolchanger";
+  printer?: ShopPrinterId;
+  /** Uniform scale applied before the model is centered on the bed. */
+  scale?: number;
 }): Promise<Uint8Array> {
   const mode = input.mode ?? "bambu";
+  const printer = input.printer ?? "h3c";
+  const scale = input.scale && input.scale > 0 && input.scale < 1 ? input.scale : 1;
+  const verts = scale === 1 ? input.verts : input.verts.map((value) => value * scale);
   const packed = mode === "toolchanger" ? padToolchanger(compactAssignment(input.paint, input.filaments)) : compactAssignment(input.paint, input.filaments);
-  const placed = placeOnBed(input.verts, input.bed);
+  const placed = placeOnBed(verts, input.bed);
   const triangles = input.tris.length / 3;
   const names = packed.filaments.map((filament) => `${filament.name}|${filament.hex}`).join(";");
   const objectLines: string[] = [];
@@ -320,7 +333,7 @@ export async function buildPainted3mf(input: {
       .replace(/BambuStudio:3mfVersion/g, "Snapmaker_Orca:3mfVersion");
   }
   zip.file("3D/Objects/object_1.model", objectXml);
-  zip.file("Metadata/project_settings.config", projectSettings(packed.filaments, input.bed, mode));
+  zip.file("Metadata/project_settings.config", projectSettings(packed.filaments, input.bed, mode, printer));
   zip.file("Metadata/model_settings.config", modelSettings(input.name, triangles, packed.filaments.length));
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }

@@ -1,3 +1,5 @@
+import type { ShopPrinterId } from "./printers";
+
 export type PrinterMode = "bambu" | "toolchanger";
 
 export type Filament = {
@@ -35,6 +37,7 @@ export type PricingConfig = {
   wallThicknessMm: number;
   infill: number;
   minimumGrams: number;
+  printerId: ShopPrinterId;
   printerName: string;
   bedX: number;
   bedY: number;
@@ -56,6 +59,9 @@ export type Quote = {
   colors: number;
   sizeMm: { x: number; y: number; z: number };
   fitsBed: boolean;
+  /** 1 when it already fits. Otherwise the uniform scale that would fit. */
+  scaleToFit: number;
+  printerId: ShopPrinterId;
   bed: { x: number; y: number; z: number; placeholder: boolean; printer: string };
   lines: QuoteLine[];
   totalCents: number;
@@ -102,6 +108,8 @@ export type Draft = {
   source: "catalog" | "upload";
   catalogId?: string;
   quote: Quote;
+  printerId?: ShopPrinterId;
+  exportMode?: PrinterMode;
 };
 
 export type MeshData = {

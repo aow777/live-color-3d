@@ -1,4 +1,5 @@
 import { handle, HttpError } from "@/lib/http";
+import { isShopPrinterId } from "@/lib/printers";
 import { createDraft } from "@/lib/store";
 import { parse3mf, assertMeshLimits } from "@/lib/threemf";
 import { meshStats } from "@/lib/mesh";
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     } catch (error) {
       throw new HttpError(400, error instanceof Error ? error.message : "That painted file can't be ordered.");
     }
-    let meta: { modelName?: string; source?: string; catalogId?: string } = {};
+    let meta: { modelName?: string; source?: string; catalogId?: string; printerId?: string; exportMode?: string } = {};
     try {
       meta = JSON.parse(String(form.get("meta") || "{}")) as typeof meta;
     } catch {
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
       source,
       catalogId: meta.catalogId ? String(meta.catalogId).slice(0, 48) : undefined,
       bytes,
+      printerId: isShopPrinterId(meta.printerId) ? meta.printerId : undefined,
+      exportMode: meta.exportMode === "toolchanger" ? "toolchanger" : "bambu",
     });
     return Response.json(draft);
   });

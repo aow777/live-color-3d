@@ -95,16 +95,16 @@ export class PaintViewport {
   ) {
     enableBvh();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.setClearColor(0xe8e5df, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.45));
     const key = new THREE.DirectionalLight(0xffffff, 1.1);
     key.position.set(40, 80, 30);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x5eead4, 0.55);
+    const rim = new THREE.DirectionalLight(0xffd7a8, 0.45);
     rim.position.set(-30, 20, -40);
     this.scene.add(rim);
-    const grid = new THREE.GridHelper(240, 24, 0x115e59, 0x102220);
+    const grid = new THREE.GridHelper(240, 24, 0xb7aa98, 0xe4ddd2);
     grid.position.y = 0;
     this.scene.add(grid);
     this.canvas.addEventListener("pointerdown", this.onDown);
@@ -410,6 +410,8 @@ export class PaintViewport {
   private loop = () => {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.loop);
+    const night = document.documentElement.dataset.theme === "night";
+    this.renderer.setClearColor(night ? 0x2a2b2f : 0xe8e5df, 1);
     this.renderer.render(this.scene, this.camera);
   };
 

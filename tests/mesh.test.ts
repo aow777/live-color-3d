@@ -87,11 +87,12 @@ test("quote uses the placeholder rate card", () => {
     wallThicknessMm: 1.2,
     infill: 0.15,
     minimumGrams: 1,
+    printerId: "h3c",
     printerName: "Bambu Lab H3C",
-    bedX: 256,
-    bedY: 256,
-    bedZ: 256,
-    bedPlaceholder: true,
+    bedX: 330,
+    bedY: 320,
+    bedZ: 325,
+    bedPlaceholder: false,
   };
   const quote = quotePrint(
     { triangles: 12, volumeMm3: 1000, areaMm2: 600, sizeMm: { x: 10, y: 10, z: 10 } },
