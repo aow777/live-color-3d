@@ -2,7 +2,7 @@
   {
     "id": "example-coin",
     "name": "Example coin",
-    "blurb": "Example page, not a finished Live Color design. A thick disc for trying the crayons before William adds his own pages.",
+    "blurb": "Example page, not a finished Live Color 3D design. A thick disc for trying the crayons before William adds his own pages.",
     "example": true,
     "published": true,
     "storage": "seed",
@@ -11,7 +11,7 @@
   {
     "id": "example-star",
     "name": "Example star",
-    "blurb": "Example page, not a finished Live Color design. A low star for trying fill and a second color.",
+    "blurb": "Example page, not a finished Live Color 3D design. A low star for trying fill and a second color.",
     "example": true,
     "published": true,
     "storage": "seed",
