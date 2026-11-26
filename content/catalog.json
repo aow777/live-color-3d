@@ -1,0 +1,20 @@
+[
+  {
+    "id": "example-coin",
+    "name": "Example coin",
+    "blurb": "Example shape, not a real STLWKR product. A thick disc for trying the brush before William puts his own models on the bench.",
+    "example": true,
+    "published": true,
+    "storage": "seed",
+    "filename": "example-coin.stl"
+  },
+  {
+    "id": "example-star",
+    "name": "Example star",
+    "blurb": "Example shape, not a real STLWKR product. A low star charm for trying fill and a second filament.",
+    "example": true,
+    "published": true,
+    "storage": "seed",
+    "filename": "example-star.stl"
+  }
+]

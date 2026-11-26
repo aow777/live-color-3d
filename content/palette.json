@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Jade White",
+    "hex": "#FFFFFF",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Black",
+    "hex": "#000000",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Red",
+    "hex": "#C12E1F",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Blue",
+    "hex": "#0A2989",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Bambu Green",
+    "hex": "#00AE42",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Yellow",
+    "hex": "#F4EE2A",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Orange",
+    "hex": "#FF6A13",
+    "line": "PLA Basic"
+  },
+  {
+    "name": "Gray",
+    "hex": "#8E9089",
+    "line": "PLA Basic"
+  }
+]

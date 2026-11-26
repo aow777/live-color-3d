@@ -1,0 +1,17 @@
+{
+  "placeholder": true,
+  "currency": "usd",
+  "baseCents": 800,
+  "perGramCents": 12,
+  "extraColorCents": 250,
+  "shippingCents": 700,
+  "plaDensityGPerCm3": 1.24,
+  "wallThicknessMm": 1.2,
+  "infill": 0.15,
+  "minimumGrams": 1,
+  "printerName": "Bambu Lab H3C",
+  "bedX": 256,
+  "bedY": 256,
+  "bedZ": 256,
+  "bedPlaceholder": true
+}
