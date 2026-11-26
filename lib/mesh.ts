@@ -295,6 +295,138 @@ export function paintDisk(args: {
   return changed;
 }
 
+/** Soft brush: the hit triangle is fully the shade color, and the falloff picks a ramp step. */
+export function paintSoft(args: {
+  seed: number;
+  point: [number, number, number];
+  radius: number;
+  verts: Float32Array;
+  tris: Uint32Array;
+  centroids: Float32Array;
+  normals: Float32Array;
+  adj: Int32Array;
+  paint: Uint8Array;
+  camera: [number, number, number];
+  ramp: number[];
+  touched?: number[];
+}): number {
+  const { seed, point, radius, verts, tris, centroids, normals, adj, paint, camera, ramp, touched } = args;
+  if (!ramp.length || seed < 0 || seed >= paint.length) return 0;
+  const radiusSq = radius * radius;
+  const seen = new Uint8Array(paint.length);
+  const stack = [seed];
+  seen[seed] = 1;
+  let changed = 0;
+  while (stack.length) {
+    const tri = stack.pop() as number;
+    const ia = tris[tri * 3] * 3;
+    const ib = tris[tri * 3 + 1] * 3;
+    const ic = tris[tri * 3 + 2] * 3;
+    const distanceSq =
+      tri === seed
+        ? 0
+        : pointTriangleDistance2(
+            point[0],
+            point[1],
+            point[2],
+            verts[ia],
+            verts[ia + 1],
+            verts[ia + 2],
+            verts[ib],
+            verts[ib + 1],
+            verts[ib + 2],
+            verts[ic],
+            verts[ic + 1],
+            verts[ic + 2],
+          );
+    if (distanceSq > radiusSq) continue;
+    const cx = centroids[tri * 3];
+    const cy = centroids[tri * 3 + 1];
+    const cz = centroids[tri * 3 + 2];
+    const facing =
+      normals[tri * 3] * (camera[0] - cx) +
+      normals[tri * 3 + 1] * (camera[1] - cy) +
+      normals[tri * 3 + 2] * (camera[2] - cz);
+    if (tri !== seed && facing <= 0) continue;
+    const level = 1 - Math.min(1, Math.sqrt(distanceSq) / Math.max(radius, 0.001));
+    const step = Math.max(0, Math.min(ramp.length - 1, Math.round(level * (ramp.length - 1))));
+    const slot = ramp[step] || ramp[ramp.length - 1];
+    if (paint[tri] !== slot) {
+      paint[tri] = slot;
+      changed++;
+      touched?.push(tri);
+    }
+    for (let edge = 0; edge < 3; edge++) {
+      const next = adj[tri * 3 + edge];
+      if (next >= 0 && seen[next] === 0) {
+        seen[next] = 1;
+        stack.push(next);
+      }
+    }
+  }
+  return changed;
+}
+
+export function paintGradient(args: {
+  origin: [number, number, number];
+  direction: [number, number, number];
+  span: number;
+  ramp: number[];
+  centroids: Float32Array;
+  paint: Uint8Array;
+  only?: Uint8Array;
+  touched?: number[];
+}): number {
+  const { origin, direction, span, ramp, centroids, paint, only, touched } = args;
+  const length = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+  const dx = direction[0] / length;
+  const dy = direction[1] / length;
+  const dz = direction[2] / length;
+  let changed = 0;
+  for (let tri = 0; tri < paint.length; tri++) {
+    if (only && !only[tri]) continue;
+    const along =
+      (centroids[tri * 3] - origin[0]) * dx +
+      (centroids[tri * 3 + 1] - origin[1]) * dy +
+      (centroids[tri * 3 + 2] - origin[2]) * dz;
+    const level = Math.max(0, Math.min(1, along / Math.max(span, 0.001)));
+    const step = Math.max(0, Math.min(ramp.length - 1, Math.round(level * (ramp.length - 1))));
+    const slot = ramp[step] || ramp[0];
+    if (paint[tri] !== slot) {
+      paint[tri] = slot;
+      changed++;
+      touched?.push(tri);
+    }
+  }
+  return changed;
+}
+
+export function colorRegions(paint: Uint8Array, adj: Int32Array): { slot: number; triangles: number[] }[] {
+  const seen = new Uint8Array(paint.length);
+  const regions: { slot: number; triangles: number[] }[] = [];
+  for (let start = 0; start < paint.length; start++) {
+    if (seen[start]) continue;
+    const slot = paint[start];
+    const triangles: number[] = [];
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length) {
+      const tri = stack.pop() as number;
+      triangles.push(tri);
+      for (let edge = 0; edge < 3; edge++) {
+        const next = adj[tri * 3 + edge];
+        if (next >= 0 && !seen[next] && paint[next] === slot) {
+          seen[next] = 1;
+          stack.push(next);
+        }
+      }
+    }
+    regions.push({ slot, triangles });
+  }
+  regions.sort((a, b) => b.triangles.length - a.triangles.length);
+  return regions;
+}
+
 /** Recolor a connected region. creaseCos blocks an edge when the normals differ more than that. */
 export function fillRegion(args: {
   seed: number;

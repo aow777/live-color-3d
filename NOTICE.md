@@ -1,25 +1,17 @@
-STLWKR is original application code for William Steele's home 3D-print shop.
+STLWKR is the shop application for William Steele's home print business in Willacoochee.
 
-It is not a copy or fork of CthulHue (https://github.com/LabcraftStudio/CthulHue, AGPL-3.0).
-No CthulHue source file is included. The painter, mesh tools, 3MF writer, quote,
-checkout, and shop desk were written for this project.
+The painter, quote, checkout, shop desk, and webhook were written for this project.
+They are not a copy of CthulHue (https://github.com/LabcraftStudio/CthulHue).
 
-The per-triangle `paint_color` values follow the public TriangleSelector bit
-encoding used by Bambu Studio and PrusaSlicer. That format was reimplemented
-from the published description of the encoding (a leaf is a 2-bit split count
-of 0 plus a 2-bit state; state 3 escapes to extra nibbles; the hex string is
-stored least-significant nibble last). Whole-triangle codes are slot 1 = "4",
-slot 2 = "8", slot 3 = "0C", slot 4 = "1C".
+Two pieces of third-party data are included on purpose:
 
-Bambu PLA color names and the hex values customers see are product colors,
-not a copy of Bambu Studio's filament catalog source.
+- `lib/data/filament-mixer.json` — FilamentMixer degree-4 polynomial, Copyright Justin Hayes, MIT License. It predicts mix colors. It does not include Mixbox.
+- `lib/data/bambu-measured-mixes.json` — Bambu Studio's measured mix colors (`standard_color_recipes.json`), Copyright Bambu Lab, GNU Affero General Public License v3.0. The license text is in `LICENSES/AGPL-3.0.txt`.
 
-Third-party libraries, used unmodified from npm:
+Because the measured-mix table is part of this networked shop, the source of the shop has to stay public under the AGPL for anyone who uses the site. The MIT pieces keep their MIT notices.
 
-- three.js — MIT
-- three-mesh-bvh — MIT
-- JSZip — MIT or GPLv3
-- Next.js, React, and the shadcn/ui primitives — their own licenses
+`paint_color` values follow the public TriangleSelector encoding used by Bambu Studio and PrusaSlicer. That codec was reimplemented here. Slot 1 is `4`, slot 2 is `8`, and later slots use the escape nibble.
 
-Bambu Lab, Bambu Studio, H3C, and PLA Basic are trademarks of their owners.
-STLWKR is not affiliated with Bambu Lab or Labcraft Studio.
+Bambu PLA names and the stocked hex colors are product colors. Bambu Lab, Bambu Studio, H3C, Snapmaker, and Full Spectrum are trademarks of their owners. STLWKR is not affiliated with them.
+
+Other libraries, from npm: three.js (MIT), three-mesh-bvh (MIT), JSZip (MIT or GPLv3), Next.js and React (their own licenses).

@@ -1,7 +1,17 @@
 import * as THREE from "three";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import { nearestFilament } from "@/lib/color";
-import { buildAdjacency, fillRegion, paintDisk, triangleFrames, weldPositions } from "@/lib/mesh";
+import { pointInPolygon } from "@/lib/mixes";
+import {
+  buildAdjacency,
+  colorRegions,
+  fillRegion,
+  paintDisk,
+  paintGradient,
+  paintSoft,
+  triangleFrames,
+  weldPositions,
+} from "@/lib/mesh";
 import { parseStl } from "@/lib/stl";
 import { parse3mf } from "@/lib/threemf";
 import type { Filament } from "@/lib/types";
@@ -28,11 +38,18 @@ export type LoadedModel = {
   paint: Uint8Array;
 };
 
+export type PaintTool = "brush" | "soft" | "fill" | "select" | "gradient";
+
 type Hooks = {
-  getTool: () => "brush" | "fill";
+  getTool: () => PaintTool;
   getSlot: () => number;
+  getBaseSlot: () => number;
   getRadius: () => number;
-  onChange: (info: { triangles: number; colors: number; canUndo: boolean; canRedo: boolean }) => void;
+  getSteps: () => number;
+  getSymmetry: () => "off" | "x" | "y";
+  getOutline: () => boolean;
+  ensureRamp: (base: number, shade: number, steps: number) => number[] | null;
+  onChange: (info: { triangles: number; colors: number; canUndo: boolean; canRedo: boolean; selected: number }) => void;
 };
 
 export class PaintViewport {
@@ -61,6 +78,10 @@ export class PaintViewport {
   private lastY = 0;
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: number | null = null;
+  private selection = new Uint8Array();
+  private lasso: { x: number; y: number }[] = [];
+  private gradientStart: { local: [number, number, number]; x: number; y: number } | null = null;
+  private outline: THREE.LineSegments | null = null;
   private frame = 0;
   private disposed = false;
   private raycaster = new THREE.Raycaster();
@@ -104,11 +125,12 @@ export class PaintViewport {
     this.camera.updateProjectionMatrix();
   }
 
-  async load(buffer: ArrayBuffer, kind: "stl" | "3mf", palette: Filament[]) {
+  async load(buffer: ArrayBuffer, kind: "stl" | "3mf", palette: Filament[]): Promise<Filament[] | null> {
     this.palette = palette;
     let verts: Float32Array;
     let tris: Uint32Array;
     let paint: Uint8Array;
+    let imported: Filament[] | null = null;
     if (kind === "stl") {
       const welded = weldPositions(parseStl(buffer));
       verts = welded.verts;
@@ -120,7 +142,10 @@ export class PaintViewport {
       verts = parsed.verts;
       tris = parsed.tris;
       paint = parsed.paint;
-      if (parsed.filamentHexes.length) {
+      if (parsed.filaments.length) {
+        imported = parsed.filaments;
+        this.palette = imported;
+      } else if (parsed.filamentHexes.length) {
         const mapped = parsed.filamentHexes.map((hex) => nearestFilament(hex, palette));
         for (let i = 0; i < paint.length; i++) {
           const slot = paint[i];
@@ -131,6 +156,85 @@ export class PaintViewport {
       }
     }
     this.mount(verts, tris, paint);
+    return imported;
+  }
+
+  setPalette(palette: Filament[]) {
+    this.palette = palette;
+    this.recolorAll();
+  }
+
+  setView(which: "front" | "back" | "left" | "right" | "top") {
+    if (which === "front") this.theta = 0;
+    if (which === "back") this.theta = Math.PI;
+    if (which === "left") this.theta = -Math.PI / 2;
+    if (which === "right") this.theta = Math.PI / 2;
+    this.phi = which === "top" ? 0.12 : 1.15;
+    this.placeCamera();
+  }
+
+  paintSelection() {
+    if (!this.selection.some((on) => on)) return;
+    this.pushUndo();
+    const slot = this.hooks.getSlot();
+    const touched: number[] = [];
+    for (let tri = 0; tri < this.paint.length; tri++) {
+      if (!this.selection[tri] || this.paint[tri] === slot) continue;
+      this.paint[tri] = slot;
+      touched.push(tri);
+    }
+    this.mirrorSlots(touched, slot);
+    this.applyTouched(touched);
+    this.refreshOutline();
+    this.emit();
+  }
+
+  paintPart(triangles: number[]) {
+    this.pushUndo();
+    const slot = this.hooks.getSlot();
+    for (const tri of triangles) this.paint[tri] = slot;
+    this.applyTouched(triangles);
+    this.refreshOutline();
+    this.emit();
+  }
+
+  parts() {
+    return colorRegions(this.paint, this.adj).slice(0, 24).map((region) => ({
+      slot: region.slot,
+      count: region.triangles.length,
+      triangles: region.triangles,
+    }));
+  }
+
+  projectImage(pixels: Uint8ClampedArray, width: number, height: number) {
+    if (!this.mesh) return 0;
+    this.pushUndo();
+    const touched: number[] = [];
+    const camera = this.localCamera();
+    for (let tri = 0; tri < this.paint.length; tri++) {
+      const facing =
+        this.normals[tri * 3] * (camera.x - this.centroids[tri * 3]) +
+        this.normals[tri * 3 + 1] * (camera.y - this.centroids[tri * 3 + 1]) +
+        this.normals[tri * 3 + 2] * (camera.z - this.centroids[tri * 3 + 2]);
+      if (facing <= 0) continue;
+      const screen = this.projectCentroid(tri);
+      if (!screen) continue;
+      const px = Math.max(0, Math.min(width - 1, Math.round(screen.x * width)));
+      const py = Math.max(0, Math.min(height - 1, Math.round(screen.y * height)));
+      const offset = (py * width + px) * 4;
+      const slot = nearestFilament(
+        `#${pixels[offset].toString(16).padStart(2, "0")}${pixels[offset + 1].toString(16).padStart(2, "0")}${pixels[offset + 2].toString(16).padStart(2, "0")}`,
+        this.palette,
+      );
+      if (this.paint[tri] !== slot) {
+        this.paint[tri] = slot;
+        touched.push(tri);
+      }
+    }
+    this.applyTouched(touched);
+    this.refreshOutline();
+    this.emit();
+    return touched.length;
   }
 
   snapshot(): LoadedModel {
@@ -181,6 +285,7 @@ export class PaintViewport {
     this.verts = verts;
     this.tris = tris;
     this.paint = paint;
+    this.selection = new Uint8Array(paint.length);
     this.undoStack = [];
     this.redoStack = [];
     const frames = triangleFrames(verts, tris);
@@ -211,6 +316,12 @@ export class PaintViewport {
   }
 
   private clearMesh() {
+    if (this.outline) {
+      this.scene.remove(this.outline);
+      this.outline.geometry.dispose();
+      (this.outline.material as THREE.Material).dispose();
+      this.outline = null;
+    }
     if (!this.mesh) return;
     this.scene.remove(this.mesh);
     const geometry = this.mesh.geometry as Geo;
@@ -309,6 +420,7 @@ export class PaintViewport {
     const camera = this.localCamera();
     const touched: number[] = [];
     const tool = this.hooks.getTool();
+    const pressure = event.pointerType === "pen" ? Math.max(0.25, event.pressure || 0.5) : 1;
     if (tool === "fill") {
       fillRegion({
         seed: hit.faceIndex as number,
@@ -319,8 +431,25 @@ export class PaintViewport {
         creaseCos: 0.82,
         touched,
       });
-    } else {
-      const pressure = event.pointerType === "pen" ? Math.max(0.25, event.pressure || 0.5) : 1;
+    } else if (tool === "soft") {
+      const ramp = this.hooks.ensureRamp(this.hooks.getBaseSlot(), this.hooks.getSlot(), this.hooks.getSteps());
+      if (ramp) {
+        paintSoft({
+          seed: hit.faceIndex as number,
+          point: [local.x, local.y, local.z],
+          radius: this.hooks.getRadius() * (0.45 + pressure),
+          verts: this.verts,
+          tris: this.tris,
+          centroids: this.centroids,
+          normals: this.normals,
+          adj: this.adj,
+          paint: this.paint,
+          camera: [camera.x, camera.y, camera.z],
+          ramp,
+          touched,
+        });
+      }
+    } else if (tool === "brush") {
       paintDisk({
         seed: hit.faceIndex as number,
         slot: this.hooks.getSlot(),
@@ -337,18 +466,97 @@ export class PaintViewport {
       });
     }
     if (!touched.length && freshStroke) this.undoStack.pop();
-    else this.applyTouched(touched);
+    else {
+      this.mirrorSlots(touched, this.hooks.getSlot());
+      this.applyTouched(touched);
+    }
     this.emit();
+  }
+
+  private mirrorSlots(indexes: number[], slot: number) {
+    const mode = this.hooks.getSymmetry();
+    if (mode === "off" || !indexes.length) return;
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = 0; i < this.centroids.length; i += 3) {
+      const value = mode === "x" ? this.centroids[i] : this.centroids[i + 1];
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+    const center = (min + max) / 2;
+    for (const tri of indexes.slice()) {
+      const x = this.centroids[tri * 3];
+      const y = this.centroids[tri * 3 + 1];
+      const z = this.centroids[tri * 3 + 2];
+      const mx = mode === "x" ? center * 2 - x : x;
+      const my = mode === "y" ? center * 2 - y : y;
+      let best = -1;
+      let bestD = 4;
+      for (let other = 0; other < this.paint.length; other++) {
+        const dx = this.centroids[other * 3] - mx;
+        const dy = this.centroids[other * 3 + 1] - my;
+        const dz = this.centroids[other * 3 + 2] - z;
+        const dist = dx * dx + dy * dy + dz * dz;
+        if (dist < bestD) {
+          bestD = dist;
+          best = other;
+        }
+      }
+      if (best >= 0 && this.paint[best] !== slot) {
+        this.paint[best] = slot;
+        indexes.push(best);
+      }
+    }
+  }
+
+  private projectCentroid(tri: number) {
+    if (!this.mesh) return null;
+    const local = new THREE.Vector3(this.centroids[tri * 3], this.centroids[tri * 3 + 1], this.centroids[tri * 3 + 2]);
+    const world = this.mesh.localToWorld(local);
+    world.project(this.camera);
+    if (world.z > 1) return null;
+    return { x: world.x * 0.5 + 0.5, y: -world.y * 0.5 + 0.5 };
+  }
+
+  private refreshOutline() {
+    if (this.outline) {
+      this.scene.remove(this.outline);
+      this.outline.geometry.dispose();
+      (this.outline.material as THREE.Material).dispose();
+      this.outline = null;
+    }
+    if (!this.hooks.getOutline()) return;
+    const positions: number[] = [];
+    for (let tri = 0; tri < this.paint.length; tri++) {
+      for (let edge = 0; edge < 3; edge++) {
+        const next = this.adj[tri * 3 + edge];
+        if (next >= 0 && next < tri) continue;
+        if (next >= 0 && this.paint[next] === this.paint[tri]) continue;
+        const a = this.tris[tri * 3 + edge];
+        const b = this.tris[tri * 3 + ((edge + 1) % 3)];
+        positions.push(this.verts[a * 3], this.verts[a * 3 + 1], this.verts[a * 3 + 2], this.verts[b * 3], this.verts[b * 3 + 1], this.verts[b * 3 + 2]);
+      }
+    }
+    if (!positions.length || !this.mesh) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    this.outline = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x5eead4 }));
+    this.outline.rotation.copy(this.mesh.rotation);
+    this.outline.position.copy(this.mesh.position);
+    this.scene.add(this.outline);
   }
 
   private emit() {
     const seen = new Set<number>();
     for (const slot of this.paint) if (slot > 0) seen.add(slot);
+    let selected = 0;
+    for (const on of this.selection) if (on) selected++;
     this.hooks.onChange({
       triangles: this.paint.length,
       colors: seen.size || (this.paint.length ? 1 : 0),
       canUndo: this.undoStack.length > 0,
       canRedo: this.redoStack.length > 0,
+      selected,
     });
   }
 
@@ -368,6 +576,20 @@ export class PaintViewport {
       return;
     }
     if (event.button !== 0) return;
+    const tool = this.hooks.getTool();
+    if (tool === "select") {
+      this.lasso = [{ x: event.clientX, y: event.clientY }];
+      this.painting = true;
+      return;
+    }
+    if (tool === "gradient") {
+      const hit = this.hit(event);
+      if (!hit) return;
+      const local = this.localPoint(hit.point);
+      this.gradientStart = { local: [local.x, local.y, local.z], x: event.clientX, y: event.clientY };
+      this.painting = true;
+      return;
+    }
     this.painting = true;
     this.paintAt(event, true);
   };
@@ -411,16 +633,67 @@ export class PaintViewport {
       this.placeCamera();
       return;
     }
-    if (this.painting && this.hooks.getTool() === "brush") this.paintAt(event, false);
+    const tool = this.hooks.getTool();
+    if (this.painting && tool === "select") {
+      this.lasso.push({ x: event.clientX, y: event.clientY });
+      return;
+    }
+    if (this.painting && (tool === "brush" || tool === "soft")) this.paintAt(event, false);
   };
 
   private onUp = (event: PointerEvent) => {
+    const tool = this.hooks.getTool();
+    if (this.painting && tool === "select" && this.lasso.length > 2) this.finishLasso();
+    if (this.painting && tool === "gradient" && this.gradientStart) this.finishGradient(event);
     this.pointers.delete(event.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
     this.painting = false;
     this.orbiting = false;
     this.panning = false;
+    this.gradientStart = null;
+    this.refreshOutline();
   };
+
+  private finishLasso() {
+    this.selection = new Uint8Array(this.paint.length);
+    for (let tri = 0; tri < this.paint.length; tri++) {
+      const screen = this.projectCentroid(tri);
+      if (!screen) continue;
+      const rect = this.canvas.getBoundingClientRect();
+      const x = rect.left + screen.x * rect.width;
+      const y = rect.top + screen.y * rect.height;
+      if (pointInPolygon(x, y, this.lasso)) this.selection[tri] = 1;
+    }
+    this.lasso = [];
+    this.emit();
+  }
+
+  private finishGradient(event: PointerEvent) {
+    if (!this.gradientStart) return;
+    const hit = this.hit(event);
+    const end = hit ? this.localPoint(hit.point) : null;
+    const origin = this.gradientStart.local;
+    const direction: [number, number, number] = end
+      ? [end.x - origin[0], end.y - origin[1], end.z - origin[2]]
+      : [0, 0, this.gradientStart.y - event.clientY];
+    const span = Math.hypot(direction[0], direction[1], direction[2]) || this.hooks.getRadius();
+    const ramp = this.hooks.ensureRamp(this.hooks.getBaseSlot(), this.hooks.getSlot(), this.hooks.getSteps());
+    if (!ramp) return;
+    this.pushUndo();
+    const touched: number[] = [];
+    paintGradient({
+      origin,
+      direction,
+      span,
+      ramp,
+      centroids: this.centroids,
+      paint: this.paint,
+      only: this.selection.some((on) => on) ? this.selection : undefined,
+      touched,
+    });
+    this.applyTouched(touched);
+    this.emit();
+  }
 
   private onWheel = (event: WheelEvent) => {
     event.preventDefault();

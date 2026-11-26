@@ -4,9 +4,12 @@
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { buildPainted3mf } from "../lib/threemf";
+import { buildPainted3mf, parse3mf } from "../lib/threemf";
 import { parseStl } from "../lib/stl";
 import { weldPositions } from "../lib/mesh";
+import { addMix, shadeRamp } from "../lib/mixes";
+import type { Filament } from "../lib/types";
+import JSZip from "jszip";
 
 async function main() {
 const base = process.argv[2] || "http://127.0.0.1:47231";
@@ -29,19 +32,27 @@ assert.ok(models.some((model) => model.id === "example-coin" && model.name.inclu
 
 const stl = await readFile(new URL("../public/catalog/example-coin.stl", import.meta.url));
 const welded = weldPositions(parseStl(stl.buffer.slice(stl.byteOffset, stl.byteOffset + stl.byteLength)));
+const pricing = shop.data.pricing as { bedX: number; bedY: number; bedZ: number };
+let filaments = shop.data.palette as Filament[];
+const mixed = addMix(filaments, [1, 3], [60, 40], "bambu");
+assert.ok(!("error" in mixed), "error" in mixed ? mixed.error : "");
+filaments = mixed.palette;
+const shaded = shadeRamp(filaments, 1, mixed.slot, 4, "bambu");
+assert.ok(!("error" in shaded), "error" in shaded ? shaded.error : "");
+filaments = shaded.palette;
 const paint = new Uint8Array(welded.tris.length / 3);
 paint.fill(1);
-const cut = Math.floor(paint.length / 2);
-for (let i = 0; i < cut; i++) paint[i] = 2;
-const pricing = shop.data.pricing as { bedX: number; bedY: number; bedZ: number };
-const palette = shop.data.palette as { name: string; hex: string; line: string }[];
+const third = Math.floor(paint.length / 3);
+for (let i = 0; i < third; i++) paint[i] = mixed.slot;
+for (let i = third; i < third * 2; i++) paint[i] = shaded.slots[1];
 const bytes = await buildPainted3mf({
   name: "Example coin",
   verts: welded.verts,
   tris: welded.tris,
   paint,
-  filaments: palette,
+  filaments,
   bed: { x: pricing.bedX, y: pricing.bedY, z: pricing.bedZ },
+  mode: "bambu",
 });
 
 const form = new FormData();
@@ -50,7 +61,7 @@ form.set("meta", JSON.stringify({ modelName: "Example coin", source: "catalog", 
 const draftRes = await fetch(base + "/api/drafts", { method: "POST", body: form });
 const draft = (await draftRes.json()) as { id: string; quote: { totalCents: number; colors: number; placeholderRates: boolean }; error?: string };
 assert.equal(draftRes.status, 200, draft.error);
-assert.equal(draft.quote.colors, 2);
+assert.ok(draft.quote.colors >= 3, "mixes should add quote colors");
 assert.equal(draft.quote.placeholderRates, true);
 
 const orderRes = await json("/api/orders", {
@@ -105,6 +116,23 @@ const download = await fetch(base + `/api/orders/${orderId}/file`, { headers: { 
 assert.equal(download.status, 200);
 const saved = new Uint8Array(await download.arrayBuffer());
 assert.ok(saved[0] === 0x50 && saved[1] === 0x4b, "3MF should be a zip");
+const zip = await JSZip.loadAsync(saved);
+const root = await zip.file("3D/3dmodel.model")!.async("string");
+const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string")) as {
+  filament_is_mixed: string[];
+  filament_mixed_components: string[];
+  filament_mixed_sublayer_ratios: string[];
+  enable_mixed_color_sublayer: string;
+};
+assert.match(root, /BambuStudio-/);
+const firstMix = settings.filament_is_mixed.indexOf("1");
+assert.ok(firstMix > 0, "a real spool must come before the first mix");
+assert.ok(settings.filament_is_mixed.slice(0, firstMix).every((flag) => flag === "0"));
+assert.ok(settings.filament_mixed_components[firstMix].includes(","));
+assert.ok(settings.filament_mixed_sublayer_ratios[firstMix].includes(","));
+assert.equal(settings.enable_mixed_color_sublayer, "1");
+const parsed = await parse3mf(saved);
+assert.ok(parsed.filaments.some((filament) => filament.mixed));
 
 const hooks = await readFile(hookLog, "utf8");
 assert.match(hooks, new RegExp(orderId));

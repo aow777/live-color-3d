@@ -131,10 +131,12 @@ async function writeList<T>(name: string, rows: T[]) {
 export async function priceBytes(bytes: Uint8Array): Promise<Quote> {
   const model = await parse3mf(bytes);
   const palette = await getPalette();
-  const fromFile: Filament[] = model.filamentHexes.map((hex, index) => {
-    const known = palette.find((filament) => filament.hex.toLowerCase() === hex.toLowerCase());
-    return known ?? { name: `Filament ${index + 1}`, hex, line: "PLA" };
-  });
+  const fromFile: Filament[] = model.filaments.length
+    ? model.filaments
+    : model.filamentHexes.map((hex, index) => {
+        const known = palette.find((filament) => filament.hex.toLowerCase() === hex.toLowerCase());
+        return known ?? { name: `Filament ${index + 1}`, hex, line: "PLA" };
+      });
   if (!fromFile.length && palette[0]) fromFile.push(palette[0]);
   const packed = compactAssignment(model.paint, fromFile);
   return quotePrint(meshStats(model.verts, model.tris), packed.filaments, await getPricing());

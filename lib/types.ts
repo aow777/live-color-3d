@@ -1,7 +1,16 @@
+export type PrinterMode = "bambu" | "toolchanger";
+
 export type Filament = {
   name: string;
   hex: string;
   line: string;
+  mixed?: boolean;
+  /** 1-based slots of real spools in this same palette. */
+  components?: number[];
+  /** Whole percents, same order as components. */
+  percents?: number[];
+  /** Bambu native bottom-to-top gradient, only for two plain spools. */
+  gradient?: string;
 };
 
 export type CatalogModel = {

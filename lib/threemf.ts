@@ -8,6 +8,7 @@ export type ParsedModel = {
   tris: Uint32Array;
   paint: Uint8Array;
   filamentHexes: string[];
+  filaments: Filament[];
 };
 
 function xmlEscape(value: string): string {
@@ -33,32 +34,95 @@ function repeat(count: number, value: string): string[] {
   return Array.from({ length: count }, () => value);
 }
 
-function projectSettings(filaments: Filament[], bed: { x: number; y: number; z: number }): string {
+function padToolchanger(packed: { paint: Uint8Array; filaments: Filament[] }) {
+  const physical = packed.filaments.filter((filament) => !filament.mixed);
+  const mixes = packed.filaments.filter((filament) => filament.mixed);
+  const heads = physical.slice(0, 4);
+  while (heads.length < 4) {
+    heads.push({ name: "Empty head", hex: "#FFFFFF", line: "PLA", mixed: false });
+  }
+  const shift = 4 - physical.length;
+  const paint = packed.paint.slice();
+  if (shift > 0) {
+    const physicalCount = physical.length;
+    for (let i = 0; i < paint.length; i++) {
+      if (paint[i] > physicalCount) paint[i] += shift;
+    }
+  }
+  const filaments = [
+    ...heads,
+    ...mixes.map((mix) => ({
+      ...mix,
+      components: (mix.components ?? []).map((slot) => (slot <= physical.length ? slot : slot)),
+    })),
+  ];
+  return { paint, filaments };
+}
+
+function ratioList(filament: Filament): string {
+  const percents = filament.percents ?? [];
+  const sum = percents.reduce((total, value) => total + value, 0) || 1;
+  return percents.map((value) => (value / sum).toFixed(4)).join(",");
+}
+
+function projectSettings(filaments: Filament[], bed: { x: number; y: number; z: number }, mode: "bambu" | "toolchanger"): string {
   const count = Math.max(1, filaments.length);
-  const colours = filaments.map((filament) => filament.hex);
-  const settings = {
+  const anyMix = filaments.some((filament) => filament.mixed);
+  const settings: Record<string, unknown> = {
     from: "project",
     version: "2.2.0.0",
-    printer_model: "Bambu Lab H3C",
-    printer_settings_id: "Bambu Lab H3C 0.4 nozzle",
+    printer_model: mode === "toolchanger" ? "Snapmaker U1" : "Bambu Lab H3C",
+    printer_settings_id: mode === "toolchanger" ? "Snapmaker U1 0.4 nozzle" : "Bambu Lab H3C 0.4 nozzle",
     printable_height: String(bed.z),
     printable_area: ["0x0", `${bed.x}x0`, `${bed.x}x${bed.y}`, `0x${bed.y}`],
     bed_exclude_area: [] as string[],
     nozzle_diameter: ["0.4"],
-    filament_colour: colours,
+    filament_colour: filaments.map((filament) => filament.hex),
     filament_type: repeat(count, "PLA"),
-    filament_vendor: repeat(count, "Bambu Lab"),
+    filament_vendor: repeat(count, mode === "toolchanger" ? "Generic" : "Bambu Lab"),
     filament_density: repeat(count, "1.24"),
     filament_diameter: repeat(count, "1.75"),
     filament_cost: repeat(count, "20"),
-    filament_settings_id: repeat(count, "Bambu PLA Basic @BBL X1C"),
+    filament_settings_id: filaments.map((filament) => filament.name),
     filament_ids: repeat(count, "GFA00"),
     filament_is_support: repeat(count, "0"),
     filament_soluble: repeat(count, "0"),
-    filament_multi_colour: repeat(count, "0"),
+    filament_multi_colour: filaments.map((filament) => filament.hex),
     filament_map: repeat(count, "1"),
+    filament_is_mixed: filaments.map((filament) => (filament.mixed ? "1" : "0")),
+    filament_mixed_components: filaments.map((filament) => (filament.mixed ? (filament.components ?? []).join(",") : "")),
+    filament_mixed_sublayer_ratios: filaments.map((filament) => (filament.mixed ? ratioList(filament) : "")),
+    filament_mixed_gradient: filaments.map((filament) => (filament.gradient ? "1" : "0")),
+    filament_mixed_gradient_range: filaments.map((filament) => filament.gradient ?? ""),
+    filament_mixed_gradient_curve: repeat(count, ""),
+    filament_mixed_gradient_per_part: repeat(count, "0"),
+    enable_mixed_color_sublayer: anyMix ? "1" : "0",
   };
+  if (mode === "toolchanger") settings.mixed_filament_definitions = toolchangerRows(filaments);
   return JSON.stringify(settings, null, 2);
+}
+
+function toolchangerRows(filaments: Filament[]): string {
+  const heads = filaments.filter((filament) => !filament.mixed);
+  const idOf = new Map(heads.map((_, index) => [index + 1, index + 1]));
+  return filaments
+    .filter((filament) => filament.mixed)
+    .map((filament, index) => {
+      const ids = (filament.components ?? []).map((slot) => idOf.get(slot) ?? slot);
+      const percents = normalizeShare(filament.percents ?? ids.map(() => 1));
+      const tail = `,z0,xa0,xb0,d0,o0,u${index + 1},cm0`;
+      if (ids.length === 2) return `${ids[0]},${ids[1]},1,1,${percents[1]},0,g,w,m2${tail}`;
+      return `${ids[0] ?? 1},${ids[1] ?? 1},1,1,50,0,g${ids.join("")},w${percents.join("/")},m0${tail}`;
+    })
+    .join(";");
+}
+
+function normalizeShare(values: number[]): number[] {
+  const sum = values.reduce((total, value) => total + value, 0) || 1;
+  const shares = values.map((value) => Math.round((100 * value) / sum));
+  const drift = 100 - shares.reduce((total, value) => total + value, 0);
+  if (shares.length) shares[0] += drift;
+  return shares;
 }
 
 function modelSettings(name: string, triangles: number, filamentCount: number): string {
@@ -123,21 +187,37 @@ function placeOnBed(verts: Float32Array, bed: { x: number; y: number }) {
 }
 
 export function compactAssignment(paint: Uint8Array, palette: Filament[]) {
-  const used: number[] = [];
-  const seen = new Set<number>();
-  for (const slot of paint) {
-    if (slot > 0 && slot <= palette.length && !seen.has(slot)) {
-      seen.add(slot);
-      used.push(slot);
+  const needed = new Set<number>();
+  for (const slot of paint) if (slot > 0 && slot <= palette.length) needed.add(slot);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const slot of needed) {
+      const filament = palette[slot - 1];
+      for (const component of filament?.components ?? []) {
+        if (component > 0 && component <= palette.length && !needed.has(component)) {
+          needed.add(component);
+          grew = true;
+        }
+      }
     }
   }
-  if (!used.length) used.push(1);
-  used.sort((a, b) => a - b);
-  const remap = new Map(used.map((slot, index) => [slot, index + 1]));
+  if (!needed.size && palette[0]) needed.add(1);
+  const physical = [...needed].filter((slot) => !palette[slot - 1]?.mixed).sort((a, b) => a - b);
+  const mixes = [...needed].filter((slot) => palette[slot - 1]?.mixed).sort((a, b) => a - b);
+  const order = [...physical, ...mixes];
+  const remap = new Map(order.map((slot, index) => [slot, index + 1]));
   const next = new Uint8Array(paint.length);
   for (let i = 0; i < paint.length; i++) next[i] = remap.get(paint[i]) ?? 1;
-  const filaments = used.map((slot) => palette[slot - 1]).filter((item): item is Filament => Boolean(item));
-  if (!filaments.length && palette[0]) filaments.push(palette[0]);
+  const filaments = order.map((slot) => {
+    const filament = palette[slot - 1];
+    if (!filament?.mixed) return { ...filament, mixed: false };
+    return {
+      ...filament,
+      components: (filament.components ?? []).map((component) => remap.get(component) ?? 1),
+    };
+  });
+  if (!filaments.length && palette[0]) filaments.push({ ...palette[0], mixed: false });
   return { paint: next, filaments };
 }
 
@@ -148,8 +228,10 @@ export async function buildPainted3mf(input: {
   paint: Uint8Array;
   filaments: Filament[];
   bed: { x: number; y: number; z: number };
+  mode?: "bambu" | "toolchanger";
 }): Promise<Uint8Array> {
-  const packed = compactAssignment(input.paint, input.filaments);
+  const mode = input.mode ?? "bambu";
+  const packed = mode === "toolchanger" ? padToolchanger(compactAssignment(input.paint, input.filaments)) : compactAssignment(input.paint, input.filaments);
   const placed = placeOnBed(input.verts, input.bed);
   const triangles = input.tris.length / 3;
   const names = packed.filaments.map((filament) => `${filament.name}|${filament.hex}`).join(";");
@@ -185,8 +267,8 @@ export async function buildPainted3mf(input: {
   const today = new Date().toISOString().slice(0, 10);
   const root = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
- <metadata name="Application">BambuStudio-02.02.00.00</metadata>
- <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <metadata name="Application">${mode === "toolchanger" ? "Snapmaker_Orca-2.4.1" : "BambuStudio-02.02.00.00"}</metadata>
+ <metadata name="${mode === "toolchanger" ? "Snapmaker_Orca:3mfVersion" : "BambuStudio:3mfVersion"}">1</metadata>
  <metadata name="CreationDate">${today}</metadata>
  <metadata name="ModificationDate">${today}</metadata>
  <metadata name="Title">${xmlEscape(input.name)}</metadata>
@@ -231,8 +313,14 @@ export async function buildPainted3mf(input: {
 </Relationships>
 `,
   );
-  zip.file("3D/Objects/object_1.model", objectLines.join("\n"));
-  zip.file("Metadata/project_settings.config", projectSettings(packed.filaments, input.bed));
+  let objectXml = objectLines.join("\n");
+  if (mode === "toolchanger") {
+    objectXml = objectXml
+      .replace(' xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"', "")
+      .replace(/BambuStudio:3mfVersion/g, "Snapmaker_Orca:3mfVersion");
+  }
+  zip.file("3D/Objects/object_1.model", objectXml);
+  zip.file("Metadata/project_settings.config", projectSettings(packed.filaments, input.bed, mode));
   zip.file("Metadata/model_settings.config", modelSettings(input.name, triangles, packed.filaments.length));
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
 }
@@ -289,15 +377,43 @@ export async function parse3mf(bytes: ArrayBuffer | Uint8Array): Promise<ParsedM
   for (const model of withTriangles) collectMeshes(model.xml, positions, indices, paint);
   if (indices.length < 3) throw new Error("This 3MF has no triangles.");
   const filamentHexes: string[] = [];
+  let filaments: Filament[] = [];
   const settingsFile = zip.file("Metadata/project_settings.config");
   if (settingsFile) {
     try {
-      const parsed = JSON.parse(await settingsFile.async("string")) as { filament_colour?: string[] };
-      if (Array.isArray(parsed.filament_colour)) {
-        for (const color of parsed.filament_colour) {
-          if (typeof color === "string") filamentHexes.push(color);
-        }
-      }
+      const parsed = JSON.parse(await settingsFile.async("string")) as {
+        filament_colour?: string[];
+        filament_settings_id?: string[];
+        filament_is_mixed?: string[];
+        filament_mixed_components?: string[];
+        filament_mixed_sublayer_ratios?: string[];
+        filament_mixed_gradient_range?: string[];
+      };
+      const colours = parsed.filament_colour ?? [];
+      filaments = colours.map((color, index) => {
+        const mixed = parsed.filament_is_mixed?.[index] === "1";
+        const components = (parsed.filament_mixed_components?.[index] || "")
+          .split(",")
+          .map((part) => Number(part))
+          .filter((part) => part > 0);
+        const ratios = (parsed.filament_mixed_sublayer_ratios?.[index] || "")
+          .split(",")
+          .map((part) => Number(part))
+          .filter((part) => Number.isFinite(part));
+        const percents = ratios.length
+          ? ratios.map((ratio) => Math.round(ratio * 100))
+          : components.map(() => Math.round(100 / Math.max(1, components.length)));
+        return {
+          name: parsed.filament_settings_id?.[index] || `Filament ${index + 1}`,
+          hex: color,
+          line: mixed ? "Imported mix" : "Imported",
+          mixed,
+          components: mixed ? components : undefined,
+          percents: mixed ? percents : undefined,
+          gradient: parsed.filament_mixed_gradient_range?.[index] || undefined,
+        };
+      });
+      for (const color of colours) if (typeof color === "string") filamentHexes.push(color);
     } catch {
       // A 3MF without Bambu project settings still has geometry.
     }
@@ -308,7 +424,7 @@ export async function parse3mf(bytes: ArrayBuffer | Uint8Array): Promise<ParsedM
   const weldedPaint = new Uint8Array(stats.triangles);
   // weldPositions keeps triangle order, so paint follows the expanded triangles.
   for (let i = 0; i < stats.triangles; i++) weldedPaint[i] = paint[i] || 1;
-  return { verts: welded.verts, tris: welded.tris, paint: weldedPaint, filamentHexes };
+  return { verts: welded.verts, tris: welded.tris, paint: weldedPaint, filamentHexes, filaments };
 }
 
 function expandIndexed(positions: number[], indices: number[]): Float32Array {

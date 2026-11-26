@@ -127,6 +127,18 @@
   }
 }
 
+html[data-theme="day"] {
+  --background: #d7d5d2;
+  --foreground: #141414;
+  --card: rgba(255, 255, 255, 0.55);
+  --card-foreground: #141414;
+  --primary: #0f766e;
+  --primary-foreground: #f8fffe;
+  --muted-foreground: #3f3f46;
+  --border: rgba(15, 118, 110, 0.35);
+  --input: rgba(255, 255, 255, 0.7);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .glow {
     animation: none;
