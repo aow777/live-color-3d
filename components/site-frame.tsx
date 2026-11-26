@@ -1,10 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { brand } from "@/lib/brand";
 
 export function SiteFrame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  useEffect(() => {
+    const saved = localStorage.getItem("stlwkr-theme");
+    if (saved === "day" || saved === "night") document.documentElement.dataset.theme = saved;
+  }, []);
   const bare = path.startsWith("/paint");
   return (
     <>
@@ -21,12 +27,26 @@ function SiteHeader() {
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
         <Link href="/" className="flex items-center gap-2">
           <Mark />
-          <span className="font-mono text-sm tracking-[0.28em]">STLWKR</span>
+          <span className="leading-tight">
+            <span className="block font-mono text-sm tracking-[0.18em]">{brand.name}</span>
+            <span className="block font-mono text-[10px] tracking-[0.16em] text-zinc-400">{brand.byline}</span>
+          </span>
         </Link>
         <span className="hidden font-mono text-[10px] tracking-[0.16em] text-zinc-400 sm:inline">WILLACOOCHEE, GA</span>
-        <nav className="ml-auto flex items-center gap-4 text-sm text-zinc-300">
-          <Link href="/#bench" className="hover:text-teal-200">
-            Bench
+        <button
+          type="button"
+          className="ml-auto rounded-full border border-teal-300/30 px-3 py-1 font-mono text-[10px] tracking-[0.14em]"
+          onClick={() => {
+            const next = document.documentElement.dataset.theme === "day" ? "night" : "day";
+            document.documentElement.dataset.theme = next;
+            localStorage.setItem("stlwkr-theme", next);
+          }}
+        >
+          Night
+        </button>
+        <nav className="flex items-center gap-4 text-sm text-zinc-300">
+          <Link href="/#pages" className="hover:text-teal-200">
+            Pages
           </Link>
           <Link href="/source" className="hover:text-teal-200">
             Source
@@ -44,7 +64,7 @@ function SiteFooter() {
   return (
     <footer className="border-t border-teal-300/15 px-4 py-8 text-sm text-zinc-400">
       <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p>STLWKR · William Steele · Willacoochee, Georgia · Bambu Lab H3C</p>
+        <p>{brand.title} · William Steele prints what you color · Willacoochee, Georgia</p>
         <p>
           Original shop software.{" "}
           <Link href="/source" className="text-teal-200">

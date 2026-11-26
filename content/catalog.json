@@ -2,7 +2,7 @@
   {
     "id": "example-coin",
     "name": "Example coin",
-    "blurb": "Example shape, not a real STLWKR product. A thick disc for trying the brush before William puts his own models on the bench.",
+    "blurb": "Example page, not a finished Live Color design. A thick disc for trying the crayons before William adds his own pages.",
     "example": true,
     "published": true,
     "storage": "seed",
@@ -11,7 +11,7 @@
   {
     "id": "example-star",
     "name": "Example star",
-    "blurb": "Example shape, not a real STLWKR product. A low star charm for trying fill and a second filament.",
+    "blurb": "Example page, not a finished Live Color design. A low star for trying fill and a second color.",
     "example": true,
     "published": true,
     "storage": "seed",

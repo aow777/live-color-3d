@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Order } from "./types";
+import { brand } from "./brand";
 import { formatMoney } from "./pricing";
 
 export type PaymentOffer = {
@@ -64,7 +65,7 @@ export async function createStripeCheckout(input: {
   body.set("line_items[0][quantity]", "1");
   body.set("line_items[0][price_data][currency]", "usd");
   body.set("line_items[0][price_data][unit_amount]", String(input.order.quote.totalCents));
-  body.set("line_items[0][price_data][product_data][name]", `STLWKR print ${input.order.modelName}`);
+  body.set("line_items[0][price_data][product_data][name]", `${brand.name} print ${input.order.modelName}`);
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: {
@@ -143,12 +144,12 @@ export async function createPaypalOrder(order: Order, returnUrl: string, cancelU
       purchase_units: [
         {
           custom_id: order.id,
-          description: `STLWKR print ${order.modelName}`,
+          description: `${brand.name} print ${order.modelName}`,
           amount: { currency_code: "USD", value: (order.quote.totalCents / 100).toFixed(2) },
         },
       ],
       application_context: {
-        brand_name: "STLWKR",
+        brand_name: brand.name,
         user_action: "PAY_NOW",
         return_url: returnUrl,
         cancel_url: cancelUrl,
@@ -180,7 +181,7 @@ export async function capturePaypalOrder(paypalOrderId: string): Promise<boolean
 
 export function orderSummary(order: Order): string {
   return [
-    `STLWKR order ${order.id}`,
+    `${brand.name} order ${order.id}`,
     `${order.customer.name} <${order.customer.email}>`,
     `${order.modelName} · ${order.quote.colors} color(s) · about ${order.quote.grams.toFixed(1)} g`,
     formatMoney(order.quote.totalCents),

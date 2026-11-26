@@ -1,4 +1,5 @@
 import type { Order } from "./types";
+import { brand } from "./brand";
 import { orderSummary } from "./payments";
 import { getOrder, patchOrder } from "./store";
 
@@ -11,7 +12,9 @@ export function orderPayload(order: Order, origin: string, event: "order.paid" |
   return {
     event,
     sandbox: order.payment.provider === "sandbox",
-    shop: "STLWKR",
+    product: brand.name,
+    maker: brand.maker,
+    shop: brand.maker,
     printer: order.quote.bed.printer,
     order: {
       id: order.id,
@@ -44,7 +47,7 @@ async function postWebhook(order: Order, origin: string, event: "order.paid" | "
   try {
     const response = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "STLWKR-orders" },
+      headers: { "content-type": "application/json", "user-agent": `${brand.name}-orders` },
       body: JSON.stringify(orderPayload(order, origin, event)),
       signal: AbortSignal.timeout(8000),
     });
@@ -66,7 +69,7 @@ async function sendEmail(order: Order, origin: string) {
     await transport.sendMail({
       from: process.env.SMTP_FROM?.trim() || to,
       to,
-      subject: `STLWKR paid order ${order.id}`,
+      subject: `${brand.name} paid order ${order.id}`,
       text: `${orderSummary(order)}\n\n3MF: ${downloadUrl(origin, order)}`,
     });
     return { ok: true as const };

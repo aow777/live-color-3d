@@ -47,7 +47,7 @@ export function OrderStatus({ id }: { id: string }) {
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-12">
       <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">{order.id}</p>
       <h1 className="text-3xl font-medium">
-        {order.status === "pending_payment" ? "Payment isn't finished" : "William has the order"}
+        {order.status === "pending_payment" ? "This print isn’t paid for yet" : "Your coloring is going to the printer"}
       </h1>
       {cancelled && <p className="text-amber-100">Checkout was cancelled. You can try the payment again from the quote if it is still open, or contact William.</p>}
       <div className="glass rounded-2xl p-5">
@@ -64,7 +64,7 @@ export function OrderStatus({ id }: { id: string }) {
         </Link>
       )}
       <Link href="/" className="text-sm text-zinc-400">
-        Back to the bench
+        Back to the book
       </Link>
     </main>
   );

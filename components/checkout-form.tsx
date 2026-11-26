@@ -87,7 +87,8 @@ export function CheckoutForm({ id }: { id: string }) {
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-10 lg:grid-cols-[1.2fr_0.8fr]">
       <form className="glass grid gap-4 rounded-2xl p-5" onSubmit={submit}>
-        <h1 className="text-2xl font-medium">Where should it ship?</h1>
+        <h1 className="text-2xl font-medium">Where should we ship the print?</h1>
+        <p className="text-sm text-zinc-400">William prints the coloring you just made and mails that object to you.</p>
         {payment?.warning && <p className="text-sm text-amber-100">{payment.warning}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Name" value={form.name} onChange={(value) => set("name", value)} />
@@ -100,7 +101,7 @@ export function CheckoutForm({ id }: { id: string }) {
           <Field label="Country" value={form.country} onChange={(value) => set("country", value)} />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="notes">Notes for William</Label>
+          <Label htmlFor="notes">A note about this print</Label>
           <Textarea id="notes" className="min-h-24" value={form.notes} onChange={(event) => set("notes", event.target.value)} />
         </div>
         {!draft.quote.fitsBed && (
@@ -128,7 +129,7 @@ export function CheckoutForm({ id }: { id: string }) {
         </div>
         {error && <p className="text-sm text-red-300">{error}</p>}
         <button type="submit" className={cn(buttonVariants(), "glow h-11 px-4")} disabled={busy} data-testid="pay-start">
-          {busy ? "Starting payment…" : `Pay ${formatMoney(draft.quote.totalCents)}`}
+          {busy ? "Starting payment…" : `Get it printed · ${formatMoney(draft.quote.totalCents)}`}
         </button>
       </form>
       <aside className="glass h-fit rounded-2xl p-5">

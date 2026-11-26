@@ -37,7 +37,7 @@ export function SandboxPay({ id }: { id: string }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-4 px-4 py-12">
       <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">SANDBOX · NO CHARGE</p>
-      <h1 className="text-3xl font-medium">Test card</h1>
+      <h1 className="text-3xl font-medium">Pay to get it printed</h1>
       <p className="text-sm text-zinc-300">
         Nothing is sent to a bank. Use 4242 4242 4242 4242. The card 4000 0000 0000 0002 is declined so you can see the failure.
       </p>

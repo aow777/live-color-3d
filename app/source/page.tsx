@@ -4,7 +4,7 @@ export default function SourcePage() {
       <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">SOURCE</p>
       <h1 className="text-3xl font-medium text-zinc-50">This shop is original software</h1>
       <p>
-        STLWKR was written for William Steele’s home print business. The painter, quote, checkout, order store, and shop
+        Live Color, by STLWKR, was written for William Steele’s home print business. The painter, quote, checkout, order store, and shop
         desk are new code. It is not a fork of CthulHue and it does not include CthulHue’s source.
       </p>
       <p>

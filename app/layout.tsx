@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SiteFrame } from "@/components/site-frame";
+import { brand } from "@/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,14 +15,17 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "STLWKR · paint it, William prints it",
-  description: "Paint a 3D model with the filaments William Steele stocks in Willacoochee, then pay and he prints it on a Bambu Lab H3C.",
+  title: brand.title,
+  description: brand.description,
+  applicationName: brand.name,
+  appleWebApp: { title: brand.name, capable: true, statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
   themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

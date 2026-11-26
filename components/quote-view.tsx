@@ -28,8 +28,9 @@ export function QuoteView({ id }: { id: string }) {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
-      <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">QUOTE · NOT A SLICER ESTIMATE</p>
+      <p className="font-mono text-xs tracking-[0.2em] text-teal-200/80">GET IT PRINTED · ESTIMATE, NOT A SLICER</p>
       <h1 className="text-3xl font-medium">{draft.modelName}</h1>
+      <p className="text-zinc-400">This is the physical copy of the page you colored.</p>
       <p className="text-zinc-300">
         About {quote.grams.toFixed(1)} g of PLA, {quote.colors} color{quote.colors === 1 ? "" : "s"},{" "}
         {quote.sizeMm.x.toFixed(0)} × {quote.sizeMm.y.toFixed(0)} × {quote.sizeMm.z.toFixed(0)} mm.{" "}
@@ -71,10 +72,10 @@ export function QuoteView({ id }: { id: string }) {
       </div>
       <div className="flex flex-wrap gap-3">
         <Link href={`/checkout/${draft.id}`} className={cn(buttonVariants(), "glow h-11 px-5")}>
-          Continue to checkout
+          Get it printed
         </Link>
         <Link href="/" className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}>
-          Back to the bench
+          Back to the book
         </Link>
       </div>
     </main>

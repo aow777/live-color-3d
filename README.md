@@ -1,6 +1,8 @@
-# STLWKR
+# Live Color
 
-Customer site for William Steele’s home 3D-print shop in Willacoochee, Georgia. A customer picks a bench model or uploads an STL/3MF, paints it with the PLA on William’s Bambu Lab H3C, sees a quote, pays, and the paid order is stored with a Bambu Studio 3MF. A webhook (and optional email) can hand that order to his Print Shop Sales bot.
+Live Color (by STLWKR) is a 3D coloring book. The name lives in `lib/brand.ts`. Change that file to rename the app in the UI, the document title, and the web manifest. A customer opens a page (a model), colors it, and orders a real print of that coloring. William Steele prints it on his Bambu Lab H3C in Willacoochee and ships it. The paid order is stored with a Bambu Studio 3MF. A webhook (and optional email) can hand that order to his Print Shop Sales bot.
+
+The same screens are meant to be wrapped later as an iPad and iPhone app with Capacitor. Routes stay ordinary pages (`/`, `/paint`, `/quote`, `/checkout`, `/order`, `/admin`). Controls are pointer events and buttons at least 44px tall, including Apple Pencil, finger orbit, and pinch zoom. Nothing is hover-only. Safe areas are respected on the coloring toolbar. When the App Store build starts: `npm install @capacitor/core @capacitor/ios`, `npx cap init`, `npx cap add ios`, and point the webview at this server. The painter does not have to be rewritten.
 
 The painter, quote, and checkout are original. See `NOTICE.md` for what was referenced and what was not copied.
 
