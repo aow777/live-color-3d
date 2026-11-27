@@ -264,7 +264,7 @@ async function rewriteDraftFile(id: string, printerId: ShopPrinterId, scale: num
 }
 
 export async function retargetDraft(id: string, printerId: ShopPrinterId) {
-  if (!isShopPrinterId(printerId)) throw new HttpError(400, "Pick the H3C or the P3C.");
+  if (!isShopPrinterId(printerId)) throw new HttpError(400, "Pick the H3C, the P3C, or the Snapmaker U1.");
   return rewriteDraftFile(id, printerId, 1);
 }
 

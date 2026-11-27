@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/pricing";
-import { shopPrinters, type ShopPrinterId } from "@/lib/printers";
+import { shopPrinter, shopPrinters, type ShopPrinterId } from "@/lib/printers";
 import type { Draft } from "@/lib/types";
 
 export function QuoteView({ id }: { id: string }) {
@@ -59,6 +59,8 @@ export function QuoteView({ id }: { id: string }) {
   if (error) return <main className="mx-auto max-w-3xl px-4 py-16 text-destructive">{error}</main>;
   if (!draft) return <main className="mx-auto max-w-3xl px-4 py-16 text-muted-foreground">Pricing the painted file…</main>;
   const quote = draft.quote;
+  const machine = shopPrinter(quote.printerId);
+  const toolheads = quote.filaments.filter((filament) => !filament.mixed).length;
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">
@@ -73,7 +75,7 @@ export function QuoteView({ id }: { id: string }) {
             className={cn(buttonVariants({ variant: quote.printerId === id ? "default" : "outline" }), "h-11 px-4")}
             onClick={() => retarget(id)}
           >
-            {shopPrinters[id].name.replace("Bambu Lab ", "")}
+            {shopPrinters[id].name.replace("Bambu Lab ", "").replace("Snapmaker ", "")}
           </button>
         ))}
       </div>
@@ -85,6 +87,11 @@ export function QuoteView({ id }: { id: string }) {
       {quote.placeholderRates && (
         <p className="glass rounded-2xl px-4 py-3 text-sm note">
           Every dollar amount below is a placeholder. William has to replace these rates before this shop takes real orders.
+        </p>
+      )}
+      {toolheads > machine.maxPhysical && (
+        <p className="glass rounded-2xl px-4 py-3 text-sm">
+          This coloring uses {toolheads} colors. The {machine.name} has {machine.maxPhysical} toolheads, so the file keeps {machine.maxPhysical}. You can still order it.
         </p>
       )}
       {!quote.fitsBed && (

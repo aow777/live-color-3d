@@ -240,8 +240,8 @@ export async function buildPainted3mf(input: {
   /** Uniform scale applied before the model is centered on the bed. */
   scale?: number;
 }): Promise<Uint8Array> {
-  const mode = input.mode ?? "bambu";
   const printer = input.printer ?? "h3c";
+  const mode = input.mode === "toolchanger" || printer === "u1" ? "toolchanger" : "bambu";
   const scale = input.scale && input.scale > 0 && input.scale < 1 ? input.scale : 1;
   const verts = scale === 1 ? input.verts : input.verts.map((value) => value * scale);
   const packed = mode === "toolchanger" ? padToolchanger(compactAssignment(input.paint, input.filaments)) : compactAssignment(input.paint, input.filaments);

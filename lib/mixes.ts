@@ -32,7 +32,7 @@ export function addMix(
   if (unique.length > limits.maxComponents) {
     return {
       error:
-        mode === "bambu"
+        mode === "bambu" && limits.maxComponents <= 3
           ? "Bambu Studio stores 2 or 3 spools in one mix. This one has more."
           : "A toolchanger mix can use up to the 4 heads.",
     };
@@ -46,11 +46,11 @@ export function addMix(
   }
   const percents = normalizePercents(rawPercents);
   const hexes = unique.map((slot) => palette[slot - 1].hex);
-  const color = previewMix(hexes, percents, mode === "bambu");
+  const color = previewMix(hexes, percents, mode === "bambu" && printerId !== "u1");
   const filament: Filament = {
     name: mixName(palette, unique, percents),
     hex: color,
-    line: mode === "bambu" ? "Bambu mix" : "Full Spectrum mix",
+    line: printerId === "u1" ? "Snapmaker mix" : mode === "bambu" ? "Bambu mix" : "Full Spectrum mix",
     mixed: true,
     components: unique,
     percents,
@@ -100,7 +100,7 @@ export function shadeRamp(
     if (components.length > limits.maxComponents) {
       return {
         error:
-          mode === "bambu"
+          mode === "bambu" && limits.maxComponents <= 3
             ? "That shade would need more than 3 spools in one mix, which Bambu Studio does not store."
             : "That shade would need more than the 4 toolheads.",
       };

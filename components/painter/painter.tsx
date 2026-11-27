@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { mixLimits } from "@/lib/limits";
 import { meshStats } from "@/lib/mesh";
-import { fitsPrinter, scaleToFitFactor, shopPrinter, shopPrinters, type ShopPrinterId } from "@/lib/printers";
+import { fitsPrinter, isShopPrinterId, paintedToolheads, printerShortName, scaleToFitFactor, shopPrinter, shopPrinters, type ShopPrinterId } from "@/lib/printers";
 import { restoreTheme, toggleTheme } from "@/lib/theme";
 import { addMix, shadeRamp } from "@/lib/mixes";
 import { galleryFor, paletteSwatches } from "@/lib/mixer";
@@ -36,7 +36,7 @@ export function Painter() {
   const [outline, setOutline] = useState(false);
   const [mode, setMode] = useState<PrinterMode>("bambu");
   const [printerId, setPrinterId] = useState<ShopPrinterId>("h3c");
-  const [fitAsk, setFitAsk] = useState<{ factor: number } | null>(null);
+  const [fitAsk, setFitAsk] = useState<{ factor: number; tooBig: boolean; colors: number } | null>(null);
   const [theme, setTheme] = useState<"day" | "night">("day");
   const [modelName, setModelName] = useState("Painted model");
   const [error, setError] = useState("");
@@ -111,7 +111,7 @@ export function Painter() {
         if (cancel) return;
         setShop(shopJson);
         const savedPrinter = localStorage.getItem("stlwkr-printer");
-        const initialPrinter = savedPrinter === "p3c" || savedPrinter === "h3c" ? savedPrinter : shopJson.pricing.printerId || "h3c";
+        const initialPrinter = isShopPrinterId(savedPrinter) ? savedPrinter : shopJson.pricing.printerId || "h3c";
         setPrinterId(initialPrinter);
         printerRef.current = initialPrinter;
         restoreTheme();
@@ -177,8 +177,10 @@ export function Painter() {
     const snap = view.snapshot();
     const size = meshStats(snap.verts, snap.tris).sizeMm;
     const factor = scaleToFitFactor(size, printer);
-    if (!scale && !confirmed && !fitsPrinter(size, printer)) {
-      setFitAsk({ factor });
+    const colors = paintedToolheads(snap.paint, paletteRef.current);
+    const tooBig = !fitsPrinter(size, printer);
+    if (!scale && !confirmed && (tooBig || colors > printer.maxPhysical)) {
+      setFitAsk({ factor, tooBig, colors });
       return;
     }
     setFitAsk(null);
@@ -432,7 +434,7 @@ export function Painter() {
           ))}
         </div>
         <p className="font-mono text-[10px] tracking-[0.18em] text-primary">PRINTER</p>
-        {(["h3c", "p3c"] as const).map((id) => (
+        {(Object.keys(shopPrinters) as ShopPrinterId[]).map((id) => (
           <Button
             key={id}
             type="button"
@@ -443,7 +445,7 @@ export function Painter() {
               localStorage.setItem("stlwkr-printer", id);
             }}
           >
-            {shopPrinters[id].name.replace("Bambu Lab ", "")}
+            {printerShortName(id)}
           </Button>
         ))}
         <p className="text-[11px] text-muted-foreground">{chosen.blurb}</p>
@@ -451,9 +453,11 @@ export function Painter() {
         <Button type="button" variant={mode === "bambu" ? "default" : "outline"} className="h-9" onClick={() => setMode("bambu")}>Bambu Studio</Button>
         <Button type="button" variant={mode === "toolchanger" ? "default" : "outline"} className="h-9" onClick={() => setMode("toolchanger")}>Snapmaker / Full Spectrum</Button>
         <p className="text-[11px] text-muted-foreground">
-          {mode === "bambu"
-            ? `${chosen.name}: ${limits.maxPhysical} spools, ${limits.maxMixes} mixes, 2 or 3 spools each. Bed ${chosen.bedX} × ${chosen.bedY} × ${chosen.bedZ} mm.`
-            : "Snapmaker still uses 4 heads, 64 mixes, up to 4 spools each."}
+          {mode === "toolchanger"
+            ? "Snapmaker still uses 4 heads, 64 mixes, up to 4 spools each."
+            : printerId === "u1"
+              ? `${chosen.name}: 4 toolheads, ${limits.maxMixes} mixes, up to 4 spools in one mix. Bed ${chosen.bedX} × ${chosen.bedY} × ${chosen.bedZ} mm.`
+              : `${chosen.name}: ${limits.maxPhysical} spools, ${limits.maxMixes} mixes, 2 or 3 spools each. Bed ${chosen.bedX} × ${chosen.bedY} × ${chosen.bedZ} mm.`}
         </p>
         <Button type="button" variant="outline" className="h-9" onClick={downloadSwatches} disabled={busy}>Swatch tiles</Button>
       </aside>
@@ -526,7 +530,7 @@ export function Painter() {
           <Button key={value} type="button" variant={symmetry === value ? "default" : "outline"} className="h-10" onClick={() => setSymmetry(value)}>{value === "off" ? "Mirror off" : value === "x" ? "Left/right" : "Front/back"}</Button>
         ))}
         <Button type="button" variant={outline ? "default" : "outline"} className="h-10" onClick={() => setOutline((on) => !on)}>Outline</Button>
-        {(["h3c", "p3c"] as const).map((id) => (
+        {(Object.keys(shopPrinters) as ShopPrinterId[]).map((id) => (
           <Button
             key={id}
             type="button"
@@ -537,7 +541,7 @@ export function Painter() {
               localStorage.setItem("stlwkr-printer", id);
             }}
           >
-            {id === "h3c" ? "H3C" : "P3C"}
+            {printerShortName(id)}
           </Button>
         ))}
         <Button type="button" variant="outline" className="h-10" onClick={() => setParts(viewRef.current?.parts() ?? [])}>Parts</Button>
@@ -615,10 +619,15 @@ export function Painter() {
       {fitAsk && (
         <div className="glass absolute top-20 right-3 left-3 z-30 rounded-2xl p-4 text-sm sm:left-auto sm:w-96" data-testid="fit-warning">
           <p>
-            This page is bigger than the {chosen.name} ({chosen.bedX} × {chosen.bedY} × {chosen.bedZ} mm). Scale it to {Math.round(fitAsk.factor * 100)}% so it fits, or send this size and William can split it.
+            {fitAsk.tooBig
+              ? `This page is bigger than the ${chosen.name} (${chosen.bedX} × ${chosen.bedY} × ${chosen.bedZ} mm). Scale it to ${Math.round(fitAsk.factor * 100)}% so it fits, or send this size and William can split it.`
+              : null}{" "}
+            {fitAsk.colors > chosen.maxPhysical
+              ? `This coloring uses ${fitAsk.colors} colors. The ${chosen.name} has ${chosen.maxPhysical} toolheads, so the file keeps ${chosen.maxPhysical}. You can still send it.`
+              : null}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" className="h-11" onClick={() => quote(true, true)} data-testid="scale-to-fit">Scale to fit</Button>
+            {fitAsk.tooBig && <Button type="button" className="h-11" onClick={() => quote(true, true)} data-testid="scale-to-fit">Scale to fit</Button>}
             <Button type="button" variant="outline" className="h-11" onClick={() => quote(false, true)} data-testid="keep-size">
               Keep this size
             </Button>

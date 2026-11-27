@@ -385,7 +385,7 @@ function Prices() {
           ))}
         </div>
         <p className="text-sm text-muted-foreground">
-          {shopPrinters[pricing.printerId || "h3c"].blurb} Bed {shopPrinters[pricing.printerId || "h3c"].bedX} × {shopPrinters[pricing.printerId || "h3c"].bedY} × {shopPrinters[pricing.printerId || "h3c"].bedZ} mm. This is the default for new colorings. A customer can still pick the other machine before they pay.
+          {shopPrinters[pricing.printerId || "h3c"].blurb} Bed {shopPrinters[pricing.printerId || "h3c"].bedX} × {shopPrinters[pricing.printerId || "h3c"].bedY} × {shopPrinters[pricing.printerId || "h3c"].bedZ} mm. This is the default for new colorings. A customer can still pick another machine before they pay.
         </p>
       </div>
       <p className="text-sm text-muted-foreground md:col-span-2">

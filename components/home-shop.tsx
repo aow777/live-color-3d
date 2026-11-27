@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import type { CatalogModel, Filament, PricingConfig } from "@/lib/types";
 import type { PaymentOffer } from "@/lib/payments";
 import { brand } from "@/lib/brand";
-import { shopPrinters, type ShopPrinterId } from "@/lib/printers";
+import { isShopPrinterId, shopPrinters, type ShopPrinterId } from "@/lib/printers";
 
 type Model = CatalogModel & { url: string };
 type Shop = {
@@ -30,7 +30,7 @@ export function HomeShop() {
 
   useEffect(() => {
     const saved = localStorage.getItem("stlwkr-printer");
-    if (saved === "h3c" || saved === "p3c") setPrinterId(saved);
+    if (isShopPrinterId(saved)) setPrinterId(saved);
   }, []);
 
   useEffect(() => {
@@ -76,7 +76,7 @@ export function HomeShop() {
         <ol className="glass grid gap-3 rounded-3xl p-5 text-sm text-foreground/80">
           <li>1. Open a page, or bring your own blank model</li>
           <li>2. Color it with a pencil or a finger</li>
-          <li>3. Pick the H3C or the P3C, then get it printed</li>
+          <li>3. Pick the H3C, the P3C, or the Snapmaker U1, then get it printed</li>
         </ol>
       </section>
 

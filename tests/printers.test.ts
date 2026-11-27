@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mixLimits } from "../lib/limits";
 import { quotePrint } from "../lib/pricing";
-import { fitsPrinter, scaleToFitFactor, shopPrinters } from "../lib/printers";
+import { addMix } from "../lib/mixes";
+import { fitsPrinter, paintedToolheads, scaleToFitFactor, shopPrinters } from "../lib/printers";
 import { buildPainted3mf } from "../lib/threemf";
 import type { PricingConfig } from "../lib/types";
 import JSZip from "jszip";
@@ -90,4 +91,86 @@ test("the painted 3MF names the selected Bambu printer", async () => {
   assert.equal(settings.printer_model, "Bambu Lab P3C");
   assert.equal(settings.printable_height, "256");
   assert.ok(settings.printable_area.includes("256x256"));
+});
+
+test("the Snapmaker U1 is a 270 mm cube with 4 toolheads", () => {
+  assert.deepEqual([shopPrinters.u1.bedX, shopPrinters.u1.bedY, shopPrinters.u1.bedZ], [270, 270, 270]);
+  assert.equal(shopPrinters.u1.maxPhysical, 4);
+  assert.equal(shopPrinters.u1.maxComponents, 4);
+  assert.equal(mixLimits("bambu", "u1").maxPhysical, 4);
+  assert.equal(mixLimits("bambu", "u1").maxComponents, 4);
+  assert.equal(mixLimits("bambu", "h3c").maxComponents, 3);
+  const four = addMix(
+    [
+      { name: "Jade White", hex: "#FFFFFF", line: "PLA Basic" },
+      { name: "Black", hex: "#000000", line: "PLA Basic" },
+      { name: "Red", hex: "#C12E1F", line: "PLA Basic" },
+      { name: "Blue", hex: "#0A2989", line: "PLA Basic" },
+    ],
+    [1, 2, 3, 4],
+    [25, 25, 25, 25],
+    "bambu",
+    "u1",
+  );
+  assert.ok(!("error" in four));
+  const refused = addMix(
+    [
+      { name: "Jade White", hex: "#FFFFFF", line: "PLA Basic" },
+      { name: "Black", hex: "#000000", line: "PLA Basic" },
+      { name: "Red", hex: "#C12E1F", line: "PLA Basic" },
+      { name: "Blue", hex: "#0A2989", line: "PLA Basic" },
+    ],
+    [1, 2, 3, 4],
+    [25, 25, 25, 25],
+    "bambu",
+    "h3c",
+  );
+  assert.ok("error" in refused);
+  const cube = { x: 280, y: 100, z: 100 };
+  assert.equal(fitsPrinter(cube, shopPrinters.u1), false);
+  assert.equal(fitsPrinter({ x: 200, y: 200, z: 200 }, shopPrinters.u1), true);
+  const scaled = scaleToFitFactor(cube, shopPrinters.u1);
+  assert.ok(scaled < 1);
+  assert.ok(280 * scaled <= 270.5);
+  const quote = quotePrint(
+    { triangles: 12, volumeMm3: 1000, areaMm2: 600, sizeMm: cube },
+    [{ name: "Jade White", hex: "#FFFFFF", line: "PLA Basic" }],
+    { ...rates, printerId: "u1" },
+  );
+  assert.equal(quote.fitsBed, false);
+  assert.equal(quote.bed.printer, "Snapmaker U1");
+  assert.equal(quote.bed.x, 270);
+  assert.ok(quote.scaleToFit < 1);
+  assert.equal(
+    paintedToolheads(new Uint8Array([1, 5]), [
+      { name: "White", hex: "#FFFFFF", line: "PLA" },
+      { name: "Black", hex: "#000000", line: "PLA" },
+      { name: "Red", hex: "#C12E1F", line: "PLA" },
+      { name: "Blue", hex: "#0A2989", line: "PLA" },
+      { name: "Mix", hex: "#888888", line: "Snapmaker mix", mixed: true, components: [2, 3, 4], percents: [34, 33, 33] },
+    ]),
+    4,
+  );
+});
+
+test("a U1 coloring exports as a Snapmaker U1 project", async () => {
+  const bytes = await buildPainted3mf({
+    name: "U1",
+    verts: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    tris: new Uint32Array([0, 1, 2]),
+    paint: new Uint8Array([1]),
+    filaments: [{ name: "Jade White", hex: "#FFFFFF", line: "PLA Basic" }],
+    bed: { x: 270, y: 270, z: 270 },
+    mode: "bambu",
+    printer: "u1",
+  });
+  const zip = await JSZip.loadAsync(bytes);
+  const root = await zip.file("3D/3dmodel.model")!.async("string");
+  const settings = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string")) as {
+    printer_model: string;
+    printable_height: string;
+  };
+  assert.match(root, /Snapmaker_Orca-/);
+  assert.equal(settings.printer_model, "Snapmaker U1");
+  assert.equal(settings.printable_height, "270");
 });
